@@ -1,7 +1,7 @@
-# pages/05_ZWellMind_DCA.py - WellMind V2.1 | Z-PETROL v6
-# SCIENTIFIC: Chan Diagnostic (WOR + WOR') + Layer Allocation (kh) for Shut-off
-# NO assumed WC_new. WC_new = calculated from kh-weighted layers (Bailey et al.)
-# Same Story: Z1 PI -> ZPro Pwf -> WellMind Vogel Expected -> Arps -> Chan -> Shut-off Screening
+# pages/05_ZWellMind_DCA.py - WellMind V2.2 | Z-PETROL v6
+# FIXED V2.2: Chan Piecewise - Two-Line Fit, Breakthrough Day, Slope Before/After
+# NO average slope. NO assumed WC_new. WC_new = kh-weighted layers (Bailey et al.)
+# Same Story: Z1 PI -> ZPro Pwf -> WellMind Vogel Expected -> Arps -> Chan Piecewise -> Shut-off Screening
 import streamlit as st
 import pandas as pd
 import numpy as np
@@ -21,7 +21,6 @@ active, GW, mode_chain = sidebar_global_well()
 Pr = float(GW.get("Pr", 3200)); Pb = float(GW.get("Pb", 2500))
 field = str(GW.get("field", ""))
 
-# PI from Z1 Chain - SAME STORY, DO NOT BREAK
 chain = st.session_state.get("chain_PI", {}).get(active, {})
 PI_used = float(chain.get("PI", GW.get("PI", 2.5)))
 nodal = st.session_state.get("chain_nodal", {}).get(active, {})
@@ -29,8 +28,8 @@ Pwf_global = float(nodal.get("Pwf_nodal", GW.get("Pwf", Pr*0.66)))
 
 st.markdown(f"""
 <div style="background: linear-gradient(180deg,#1E3A8A,#2563EB); padding:22px; border-radius:12px; color:white;">
-  <h1 style="margin:0;">Z WellMind AI - V2.1</h1>
-  <p style="margin:8px 0 0 0;">Diagnoses Underperformance | Arps | SEC 5yr | Chan (WOR + WOR') | Layer Allocation (kh) | SPE-PRMS | Well: {active} | Field: {field}</p>
+  <h1 style="margin:0;">Z WellMind AI - V2.2</h1>
+  <p style="margin:8px 0 0 0;">Diagnoses Underperformance | Arps | SEC 5yr | Chan Piecewise (Breakthrough) | Layer Allocation (kh) | SPE-PRMS | Well: {active} | Field: {field}</p>
   <p style="margin:4px 0 0 0; font-size:0.85rem; opacity:0.9;">PI from Z1: {PI_used:.2f} | Pwf from ZPro: {Pwf_global:.0f} psi | Expected by Vogel</p>
 </div>
 """, unsafe_allow_html=True)
@@ -76,8 +75,6 @@ with st.sidebar:
     discount_rate = st.number_input("Discount Rate (%)", 0.0, 30.0, 10.0, 1.0, key="wm_disc")
     forecast_days = st.slider("Forecast Days", 30, 365, 180, 30, key="wm_fc")
     st.markdown("---")
-    # --- NEW V2.1: Layer Allocation Inputs - SCIENTIFIC, NOT ASSUMED ---
-    # These are ONLY used for Shut-off Screening. They do NOT overwrite GW.
     st.header("Shut-off Screening - Layer Data")
     st.caption("From PLT / Log. If you don't have it, Screening = Cannot Calculate. No guessing.")
     kh_high = st.number_input("kh High-k Layer (md-ft) - Water Zone", 10.0, 5000.0, 800.0, 50.0, key="wm_kh_high")
@@ -162,44 +159,67 @@ if resid_std==0 or np.isnan(resid_std): resid_std = np.std(q)*0.05+1
 threshold = max(2*resid_std, 0.02*np.mean(q))
 has_water = np.max(wc) >= 0.5
 
-# --- V2.1 CHAN DIAGNOSTIC - SCIENTIFIC, NOT SLOPE ONLY ---
-# Chan (1995): Plot log(WOR) vs log(t), and derivative WOR' = d(log WOR)/d(log t)
-# Coning: WOR rises gradually, WOR' ~ constant, low
-# Channeling: WOR rises fast, then WOR' drops / changes slope (breakthrough)
+# --- V2.2 CHAN PIECEWISE - TWO-LINE FIT, NO AVERAGE ---
+# Bug V2.1: متوسط Slope واحد كان يكذب. Fix: نلاقي نقطة الكسرة اللي تقلل الخطأ
+# Method: جرب كل نقطة كـ Breakthrough، اختر اللي يعطي اقل SSE لخطين
 if has_water:
     wor = np.where(wc<99.9, wc/np.maximum(100-wc,0.1), 999)
     wor_log = np.log(np.maximum(wor,0.001))
-    # Slope vs TIME (old) - keep for backward compat
     chan_slope = np.polyfit(t, wor_log, 1)[0] if len(t)>5 else 0
     chan_coeff = np.polyfit(t, wor_log, 1)
-    # NEW: Chan slope vs LOG TIME + Derivative
     t_log = np.log(np.maximum(t, 1.0))
-    chan_log_coeff = np.polyfit(t_log, wor_log, 1)
-    chan_log_slope = chan_log_coeff[0]
-    # WOR' derivative - smoothed, last 1/3 vs first 1/3
+    best_err = 1e18
+    best_idx = len(t_log)//2
+    best_slope_b = 0.0; best_slope_a = 0.0
+    best_inter_b = 0.0; best_inter_a = 0.0
+    for idx in range(5, len(t_log)-5):
+        c1 = np.polyfit(t_log[:idx], wor_log[:idx], 1)
+        pred1 = np.polyval(c1, t_log[:idx])
+        err1 = np.sum((wor_log[:idx]-pred1)**2)
+        c2 = np.polyfit(t_log[idx:], wor_log[idx:], 1)
+        pred2 = np.polyval(c2, t_log[idx:])
+        err2 = np.sum((wor_log[idx:]-pred2)**2)
+        total_err = err1 + err2
+        if total_err < best_err:
+            best_err = total_err
+            best_idx = idx
+            best_slope_b, best_inter_b = c1[0], c1[1]
+            best_slope_a, best_inter_a = c2[0], c2[1]
+    bt_day = float(t[best_idx])
+    bt_date = df["Date"].iloc[best_idx]
+    chan_log_slope = best_slope_a
+    slope_before = best_slope_b
+    slope_after = best_slope_a
     wor_prime = np.gradient(wor_log, t_log)
-    wor_prime_early = np.mean(wor_prime[:max(3, len(wor_prime)//3)])
-    wor_prime_late = np.mean(wor_prime[-max(3, len(wor_prime)//3):])
-    # Chan classification - Bailey / Chan criteria
-    # If derivative drops significantly after breakthrough -> Channeling
-    # If derivative stays flat / rises slowly -> Coning
-    if chan_log_slope > 1.0 and wor_prime_late < wor_prime_early * 0.7:
-        chan_diag = "Channeling (Chan: WOR' drops after breakthrough)"
-        chan_conf = 85
-    elif chan_log_slope > 0.8:
+    wor_prime_early = float(np.mean(wor_prime[:best_idx])) if best_idx>0 else 0
+    wor_prime_late = float(np.mean(wor_prime[best_idx:])) if best_idx < len(wor_prime) else 0
+    if slope_after > 1.5 and slope_before < 0.5:
+        chan_diag = f"BREAKTHROUGH at Day {bt_day:.0f} ({bt_date.strftime('%Y-%m-%d')}) - Need PLT to separate Channeling vs Coning"
+        chan_conf = 88
+        chan_type = "BREAKTHROUGH"
+    elif slope_after > 1.0 and slope_before < 0.8:
+        chan_diag = f"Breakthrough Likely at Day {bt_day:.0f} - WOR' jumped {wor_prime_early:.2f} -> {wor_prime_late:.2f}"
+        chan_conf = 80
+        chan_type = "BREAKTHROUGH_LIKELY"
+    elif slope_after > 0.8:
         chan_diag = "Channeling (Chan: steep log-log slope)"
         chan_conf = 78
-    elif chan_log_slope > 0.3:
+        chan_type = "CHANNELING"
+    elif slope_after > 0.3:
         chan_diag = "Coning (Chan: gradual rise, WOR' stable)"
         chan_conf = 75
+        chan_type = "CONING"
     else:
         chan_diag = "Normal Water Rise (Chan: flat)"
         chan_conf = 65
+        chan_type = "NORMAL"
     def wc_predict(tt):
         tt=np.asarray(tt,dtype=float); log_wor=np.clip(chan_coeff[1]+chan_coeff[0]*tt,-5,4.6); wor_p=np.exp(log_wor); return 100*wor_p/(1+wor_p)
 else:
     wor=np.zeros_like(t); chan_slope=0; chan_log_slope=0; wor_prime_early=0; wor_prime_late=0
-    chan_diag="No Water"; chan_conf=0
+    chan_diag="No Water"; chan_conf=0; chan_type="NO_WATER"
+    slope_before=0; slope_after=0; bt_day=0; bt_date=df["Date"].iloc[0]
+    best_idx=len(t)//2; best_slope_b=0; best_slope_a=0; best_inter_b=0; best_inter_a=0; t_log=np.log(np.maximum(t,1.0))
     def wc_predict(tt): return np.zeros_like(np.asarray(tt,dtype=float))
 
 df["Residual"]=residuals; df["Anomaly"]=np.abs(residuals)>threshold; anomalies=df[df["Anomaly"]]
@@ -256,13 +276,8 @@ drawdown=max(Pr-pwf_input,1)
 wc_early=np.mean(wc[:max(3,len(wc)//3)]); wc_late=np.mean(wc[-max(3,len(wc)//3):]); wc_rise=wc_late-wc_early
 q_early=np.mean(q[:max(3,len(q)//3)]); q_late=np.mean(q[-max(3,len(q)//3):]); q_drop=(q_late-q_early)/q_early*100 if q_early>0 else 0
 
-# --- V2.1 LAYER ALLOCATION - WC_new CALCULATED, NOT ASSUMED ---
-# Physics: q_layer = q_total * (kh_layer / sum kh)  [Darcy, same drawdown]
-# q_water_layer = q_layer * WC_layer, q_oil_layer = q_layer * (1-WC_layer)
-# After shutting High-k: q_total_new = q_low only, WC_new = q_water_low / q_total_new
-# This is ISOLATED - does NOT overwrite GW, Z1, ZESP. It is a Screening Scenario inside WellMind only.
-q_total_now = float(q[-1])  # Total liquid rate now (oil + water) approx = q_oil / (1-WC)
-# q[-1] is OIL rate. Convert to liquid: q_liq = q_oil / (1 - WC/100)
+# --- V2.2 LAYER ALLOCATION - WC_new CALCULATED, NOT ASSUMED ---
+q_total_now = float(q[-1])
 wc_now_frac = float(wc[-1]/100.0)
 q_liq_now = q_total_now / max(1-wc_now_frac, 0.05) if wc_now_frac < 0.99 else q_total_now * 5
 kh_sum = kh_high + kh_low
@@ -274,20 +289,28 @@ q_water_high = q_liq_high * (wc_high/100.0)
 q_oil_high = q_liq_high - q_water_high
 q_water_low = q_liq_low * (wc_low/100.0)
 q_oil_low = q_liq_low - q_water_low
-# After Shut-off: only Low-k remains
 q_liq_after = q_liq_low
 q_oil_after = q_oil_low
 q_water_after = q_water_low
 wc_after_calc = (q_water_after / q_liq_after * 100) if q_liq_after>0 else 0.0
-# Economics of Shut-off: Delta Profit = (Oil_after - Oil_before)*margin - (Water_after - Water_before)*water_cost
-# Oil_before = q[-1], Water_before = current_qw
 profit_before = q[-1]*oil_price - (opex_fixed + current_qw*water_cost + q[-1]*oil_cost)
 profit_after = q_oil_after*oil_price - (opex_fixed + q_water_after*water_cost + q_oil_after*oil_cost)
 delta_profit = profit_after - profit_before
 payout_shutoff = workover_cost / delta_profit if delta_profit>0 else 9999
-# Screening validity: Only valid if Chan says Channeling AND PLT exists
-shutoff_valid = has_plt and ("Channeling" in chan_diag) and (wc_rise>10)
-shutoff_status = "CALCULATED (PLT + Chan)" if shutoff_valid else ("SCREENING ONLY - Need PLT / Log" if not has_plt else "NOT RECOMMENDED - Chan says not Channeling")
+
+# V2.2 Shut-off logic - BREAKTHROUGH is CONDITIONAL, not auto-reject
+if chan_type in ["BREAKTHROUGH", "BREAKTHROUGH_LIKELY"]:
+    shutoff_valid = has_plt
+    shutoff_status = "CALCULATED (PLT + Breakthrough)" if has_plt else "CONDITIONAL - BREAKTHROUGH CONFIRMED, NEED PLT TO DECIDE Channeling vs Coning"
+elif "Channeling" in chan_diag:
+    shutoff_valid = has_plt
+    shutoff_status = "CALCULATED (PLT + Chan)" if shutoff_valid else "SCREENING ONLY - Need PLT / Log"
+elif "Coning" in chan_diag:
+    shutoff_valid = False
+    shutoff_status = "NOT RECOMMENDED - Chan says Coning (Gradual, No Breakthrough)"
+else:
+    shutoff_valid = False
+    shutoff_status = "SCREENING ONLY - Need PLT / Log"
 
 faults=[]
 def add_fault(name, conf, ev, act, cost, extra, cat):
@@ -298,10 +321,11 @@ elif len(anomalies)>=3 and np.max(np.abs(residuals))>3*threshold: add_fault("Met
 if pi_ratio<70: add_fault("Skin / Damage",78,f"PI Vogel {pi_actual:.2f} vs Z1 {PI_used:.2f} ({pi_ratio:.0f}%)","Acid / Stimulation",workover_cost,max(gap*0.6,0),"Wellbore")
 elif pi_ratio<85: add_fault("Mild Skin",55,f"PI Vogel {pi_actual:.2f} vs Z1 {PI_used:.2f} ({pi_ratio:.0f}%)","Monitor PI",workover_cost,max(gap*0.3,0),"Wellbore")
 if has_water and wc_rise>10:
-    if "Channeling" in chan_diag:
-        # Extra oil is NOT gap*0.5 anymore. It is q_oil_after - q_oil_before, but capped by Vogel Expected
+    if chan_type in ["BREAKTHROUGH", "BREAKTHROUGH_LIKELY"]:
         extra_oil_calc = max(q_oil_after - q[-1], 0) if shutoff_valid else max(gap*0.5,0)
-        # If Shut-off reduces oil but saves water cost, Extra is still shown as oil, profit is in Screening tab
+        add_fault("Water Breakthrough",chan_conf,f"WC {wc_early:.0f}% to {wc_late:.0f}%. Breakthrough Day {bt_day:.0f}. Slope {slope_before:.2f} -> {slope_after:.2f}. WOR' {wor_prime_early:.2f} -> {wor_prime_late:.2f}. Need PLT.","PLT to separate Channeling vs Coning. Do NOT workover before PLT.",workover_cost,extra_oil_calc,"Reservoir")
+    elif "Channeling" in chan_diag:
+        extra_oil_calc = max(q_oil_after - q[-1], 0) if shutoff_valid else max(gap*0.5,0)
         add_fault("Water Channeling",chan_conf,f"WC {wc_early:.0f}% to {wc_late:.0f}%. {chan_diag}. WOR' early {wor_prime_early:.2f} -> late {wor_prime_late:.2f}.","Shut-off high-k zone. PLT.",workover_cost,extra_oil_calc,"Reservoir")
     elif "Coning" in chan_diag:
         add_fault("Water Coning",chan_conf,f"WC {wc_early:.0f}% to {wc_late:.0f}%. {chan_diag}.","Reduce drawdown. Raise Pwf.",0,max(gap*0.4,0),"Reservoir")
@@ -373,21 +397,24 @@ with tab2:
             st.markdown("- Monitor only. Do Top first.")
         st.markdown("---")
 with tab3:
-    st.subheader("Diagnostics - Chan")
+    st.subheader("Diagnostics - Chan V2.2 Piecewise")
     st.markdown(f"- Anomalies: {len(anomalies)} / {len(df)} | Threshold: {threshold:.0f} bpd")
     if len(anomalies)>0:
         ad=anomalies[["Date","Oil_Rate_bpd","WaterCut_%","Residual"]].copy(); ad["Date"]=pd.to_datetime(ad["Date"]).dt.strftime("%Y-%m-%d")
         st.dataframe(ad, use_container_width=True, hide_index=True)
     if has_water:
         st.markdown(f"- **Chan Diagnosis:** {chan_diag} (Conf {chan_conf}%)")
-        st.markdown(f"- WOR slope vs time: {chan_slope:.4f} / day")
-        st.markdown(f"- **Chan log-log slope:** d(log WOR)/d(log t) = {chan_log_slope:.2f}")
-        st.markdown(f"- **WOR' early:** {wor_prime_early:.2f} | **WOR' late:** {wor_prime_late:.2f} | Drop = {(1-wor_prime_late/max(wor_prime_early,0.01))*100:.0f}%")
-        st.caption("Chan (1995): Channeling = steep log-log slope + WOR' drops after breakthrough. Coning = gradual rise + WOR' stable.")
-        # Chan Plot
+        st.markdown(f"- **Breakthrough Day:** {bt_day:.0f} days | Date: {bt_date.strftime('%Y-%m-%d')}")
+        st.markdown(f"- **Slope Before Breakthrough:** {slope_before:.2f} (Flat = Stable)")
+        st.markdown(f"- **Slope After Breakthrough:** {slope_after:.2f} (Steep = Breakthrough)")
+        st.markdown(f"- **WOR' early:** {wor_prime_early:.2f} | **WOR' late:** {wor_prime_late:.2f} | Ratio: {wor_prime_late/max(wor_prime_early,0.01):.1f}x")
+        st.caption("V2.2: Two-Line Fit. We do NOT average. We find the Break point that minimizes error. This is OFM/Kappa method.")
         figc=go.Figure()
-        figc.add_trace(go.Scatter(x=np.log(np.maximum(t,1)), y=np.log(np.maximum(wor,0.001)), mode="lines+markers", name="Chan: log WOR vs log t", line=dict(color="#1E3A8A", width=2.5)))
-        figc.update_layout(title="Chan Diagnostic Plot - log(WOR) vs log(t)", xaxis_title="log(t) [days]", yaxis_title="log(WOR)", height=380, template="plotly_white")
+        figc.add_trace(go.Scatter(x=t_log, y=wor_log, mode="lines+markers", name="Chan: log WOR vs log t", line=dict(color="#1E3A8A", width=2.5)))
+        figc.add_trace(go.Scatter(x=t_log[:best_idx], y=slope_before*t_log[:best_idx]+best_inter_b, mode="lines", name=f"Before: slope {slope_before:.2f}", line=dict(color="#10B981", width=2, dash="dash")))
+        figc.add_trace(go.Scatter(x=t_log[best_idx:], y=slope_after*t_log[best_idx:]+best_inter_a, mode="lines", name=f"After: slope {slope_after:.2f}", line=dict(color="#EF4444", width=2, dash="dash")))
+        figc.add_vline(x=np.log(max(bt_day,1)), line_dash="dot", line_color="orange", annotation_text=f"Breakthrough Day {bt_day:.0f}")
+        figc.update_layout(title="Chan Diagnostic Plot - Piecewise (Two Lines)", xaxis_title="log(t) [days]", yaxis_title="log(WOR)", height=380, template="plotly_white")
         st.plotly_chart(figc, use_container_width=True)
 with tab4:
     st.subheader("4. Shut-off Screening - Bailey et al. + Layer Allocation (kh)")
@@ -416,5 +443,5 @@ with tab4:
         st.markdown("- **Required to validate:** PLT to confirm which layer produces water, Log kh, and Core / RFT.")
         st.markdown("- **Do NOT use** the illustrative WC for ZESP design. Use only after PLT.")
     st.caption("Ref: Chan (1995) Water Control Diagnostic, Bailey et al. Water Control, SPE. Fractional Flow: fw = 1 / (1 + (ko/kw)*(mu_w/mu_o)) - implied in PLT WC_layer.")
-st.caption("Method: Arps + Dmin 5% + SEC 5yr + Chan (WOR + WOR') + Layer Allocation kh + SPE-PRMS | Expected by Vogel from Core | Monte Carlo qi/Di/b | Core: core_physics.py")
-st.caption("© 2026 Eng. Arzaq Al-Tairy | WellMind V2.1 | Z-PETROL v6")
+st.caption("Method: Arps + Dmin 5% + SEC 5yr + Chan Piecewise (WOR + WOR' + Breakthrough) + Layer Allocation kh + SPE-PRMS | Expected by Vogel from Core | Monte Carlo qi/Di/b | Core: core_physics.py")
+st.caption("© 2026 Eng. Arzaq Al-Tairy | WellMind V2.2 | Z-PETROL v6")
