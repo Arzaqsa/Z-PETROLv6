@@ -486,7 +486,7 @@ with tab4:
     st.caption("Ref: Chan (1995) Water Control Diagnostic, Bailey et al. Water Control, SPE. Fractional Flow: fw = 1 / (1 + (ko/kw)*(mu_w/mu_o)) - implied in PLT WC_layer.")
 
 results_wm = {
-    "PI_from_Z1": f"{PI_used:.3f}",
+    "PI_Used": f"{PI_used:.3f}",
     "PI_Source": PI_source,
     "Pwf_Current": f"{pwf_input:.0f}",
     "Expected_Vogel_bpd": f"{expected_rate:.0f}",
