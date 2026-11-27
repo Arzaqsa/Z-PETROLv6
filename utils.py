@@ -1,4 +1,4 @@
-# utils.py - Z-PETROL v8.1 FINAL - LOCKED | Sidebar + Auth + Global Well + Chain
+# utils.py - Z-PETROL v8.2 FINAL - LOCKED | Sidebar + Auth + Global Well + Chain
 # CLEAN RULES:
 # 1. No reports.py. Single report = download_report() here.
 # 2. Input table = TRUE inputs only. No Bo / mu / PI in Input.
@@ -8,6 +8,8 @@
 # 6. v8.1 FIX: _fmt -> PI = 3 decimals, Q/AOF/Qb = 0 decimals, Skin = 2 decimals, Efficiency = 1 decimal. Live = Report.
 # 7. v8.1 FIX: Sidebar caption PI = 3 decimals (was 2 decimals).
 # 8. v8.0 FIX: Tuning_Status mapped. Chart accepts Q-first df_curve [Q, Pwf].
+# 9. v8.2 FIX: _lookup for Z2 keys: pifromz1, tubingid, pwhthp, pisource, nodalstatus. Z2 chart title = Nodal - IPR vs VLP.
+#    Z2 Operating Point now shown in report chart (was Test only). Z2 IPR label = IPR (Vogel). Z1 unchanged.
 import streamlit as st
 import pandas as pd
 
@@ -57,7 +59,7 @@ def check_password():
     with c1:
         login = st.button("Login →", type="primary", use_container_width=True, key="login_btn")
     with c2:
-        st.markdown('<div style="font-size:12.5px; color:#94A3B8; padding-top:10px; text-align:right;">v8.1.0 • 2026</div>', unsafe_allow_html=True)
+        st.markdown('<div style="font-size:12.5px; color:#94A3B8; padding-top:10px; text-align:right;">v8.2.0 • 2026</div>', unsafe_allow_html=True)
     st.markdown("</div>", unsafe_allow_html=True)
     st.markdown("""
     <div style="text-align:center; margin-top:16px; font-size:12.5px; color:#94A3B8; line-height:1.6;">
@@ -215,7 +217,6 @@ def sidebar_global_well():
             GW = {"field": field_manual, "Pr": float(Pr_m), "Pb": float(Pb_m), "Q_test": float(Qtest_m), "Pwf": float(Pwf_m), "GOR": float(GOR_m), "API": float(API_m), "WC": float(WC_m), "Depth": float(Depth_m), "kh": float(kh_m), "PI": float(effective_PI), "PI_manual": float(PI_manual_m), "S": float(S_m), "Bo": float(Bo_m), "mu_o": float(mu_m), "re_rw": float(re_rw_m), "T_F": float(T_m), "gas_gravity": float(gas_grav_m), "Tubing_ID": 2.875, "THP": 150.0}
             mode_chain = "Global-Manual"
         st.success(f"Active: {active} | {mode_chain}")
-        # v8.1: PI 3 decimals in sidebar caption (was 2 decimals)
         st.caption(f"Pr {GW['Pr']:.0f} | Q_test {GW['Q_test']:.0f} | PI {GW['PI']:.3f} | Pb {GW['Pb']:.0f}")
     return active, GW, mode_chain
 
@@ -236,6 +237,13 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
                     return float(results_dict[norm_map[want]])
                 except Exception:
                     return results_dict[norm_map[want]]
+        return None
+
+    def _get_by_norm(want):
+        # v8.2: case-insensitive lookup, so Q_Nodal and Q_nodal both work
+        for k, v in results_dict.items():
+            if _norm(k) == want:
+                return v
         return None
 
     _pi_live = _find_by_priority(["pituned", "piused", "pifromz1", "pi"])
@@ -274,8 +282,14 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
             "rsatpwftest": ("scf/stb", "Vasquez-Beggs Rs at Pwf"), "rsatpwf": ("scf/stb", "Vasquez-Beggs Rs at Pwf"), "rs": ("scf/stb", "Vasquez-Beggs"),
             "zatpwftest": ("-", "DAK Z-factor at Pwf"), "zatpwf": ("-", "DAK Z-factor at Pwf"), "z": ("-", "DAK Z-factor"), "zfactor": ("-", "DAK Z-factor"),
             "tresf": ("F", "Reservoir Temperature"), "tres": ("F", "Reservoir Temperature"), "t": ("F", "Reservoir Temperature"),
-            "pi": ("STB/D/psi", "kh / [141.2*Bo*mu*(ln(re/rw)-0.75+S)]"), "pidarcy": ("STB/D/psi", "kh / [141.2*Bo*mu*(ln(re/rw)-0.75+S)]"),
-            "piused": ("STB/D/psi", "Tuned PI - Skin Only"), "pituned": ("STB/D/psi", "Tuned PI - Skin Only"),
+            "pi": ("bpd/psi", "kh / [141.2*Bo*mu*(ln(re/rw)-0.75+S)]"), "pidarcy": ("bpd/psi", "kh / [141.2*Bo*mu*(ln(re/rw)-0.75+S)]"),
+            "piused": ("bpd/psi", "Tuned PI - Skin Only"), "pituned": ("bpd/psi", "Tuned PI - Skin Only"),
+            # v8.2: Z2 keys
+            "pifromz1": ("bpd/psi", "PI from Z1 - Tuned - Skin Only"),
+            "pisource": ("-", "PI Source - Z1 Tuned / Manual"),
+            "tubingid": ("in", "Tubing Inner Diameter"),
+            "pwhthp": ("psi", "Wellhead / THP Pressure"),
+            "nodalstatus": ("-", "Nodal - IPR ∩ VLP"),
             "aof": ("STB/D", "Vogel Q at Pwf=0"), "qtest": ("STB/D", "Measured Test Rate"), "qo": ("STB/D", "Oil Rate"), "qmax": ("STB/D", "Vogel AOF"),
             "qb": ("STB/D", "Darcy Q at Pb = PI*(Pr-Pb)"),
             "qoperating": ("STB/D", "IPR ∩ VLP Intersection"), "qnodal": ("STB/D", "IPR ∩ VLP Intersection"),
@@ -323,7 +337,6 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
                 return f"{f:.0f}"
             if "skin" in nk:
                 return f"{f:.2f}"
-            # v8.1 FIX: PI = 3 decimals everywhere, Q/AOF/Qb = 0 decimals. Live = Report.
             if "pi" in nk:
                 return f"{f:.3f}"
             if nk in ("aof", "qb", "qmax", "qtest", "qo", "qoperating", "qnodal"):
@@ -396,10 +409,19 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
                 series.append((str(y_col), df_curve[x_col].astype(float).tolist(), df_curve[y_col].astype(float).tolist()))
             op = None
             _pn = str(page_name).lower()
-            if ("zpro" in _pn) or ("nodal" in _pn):
+            # v8.2: Z2 also has Operating Point, not only ZPro / Nodal
+            if ("zpro" in _pn) or ("nodal" in _pn) or ("z2" in _pn):
                 try:
-                    q_op = results_dict.get("Q_nodal") or results_dict.get("Q_Nodal_bpd") or results_dict.get("Q_operating") or results_dict.get("Operating_Q") or results_dict.get("Q_op") or st.session_state.get("chain_Q_nodal")
-                    p_op = results_dict.get("Pwf_nodal") or results_dict.get("Pwf_Nodal_psi") or results_dict.get("Pwf_operating") or results_dict.get("Operating_Pwf") or results_dict.get("Pwf_op") or st.session_state.get("chain_Pwf_nodal")
+                    q_op = _get_by_norm("qnodal")
+                    if q_op is None:
+                        q_op = _get_by_norm("qoperating")
+                    if q_op is None:
+                        q_op = st.session_state.get("chain_Q_nodal")
+                    p_op = _get_by_norm("pwfnodal")
+                    if p_op is None:
+                        p_op = _get_by_norm("pwfoperating")
+                    if p_op is None:
+                        p_op = st.session_state.get("chain_Pwf_nodal")
                     if q_op is not None and p_op is not None:
                         op = (float(q_op), float(p_op))
                 except Exception:
@@ -431,7 +453,13 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
                     pts = " ".join([f"{X(x):.1f},{Y(y):.1f}" for x, y in zip(xs, ys)])
                     dash = 'stroke-dasharray="6,4"' if "VLP" in name else ""
                     polylines += f'<polyline points="{pts}" fill="none" stroke="{col}" stroke-width="2.5" stroke-linejoin="round" {dash} />'
-                    lbl = "IPR Curve - Darcy + Vogel" if (i == 0 and "VLP" not in name) else name
+                    # v8.2: Z2 IPR is Vogel only, not Darcy + Vogel
+                    if "z2" in _pn and i == 0 and "VLP" not in name:
+                        lbl = "IPR (Vogel)"
+                    elif i == 0 and "VLP" not in name:
+                        lbl = "IPR Curve - Darcy + Vogel"
+                    else:
+                        lbl = name
                     legend += f'<span style="margin-right:10px; font-size:9px;"><span style="display:inline-block; width:14px; height:2px; background:{col}; vertical-align:middle;"></span> {_html.escape(lbl)}</span>'
                 pb_line = ""
                 try:
@@ -449,7 +477,7 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
                     test_dot = f'<circle cx="{X(qt):.1f}" cy="{Y(pt):.1f}" r="4.5" fill="#DC2626" stroke="white" stroke-width="1.5" /><text x="{lx:.1f}" y="{ly:.1f}" font-size="9" fill="#DC2626">Test: Q={qt:,.0f}, Pwf={pt:,.0f}</text>'
                 op_dot = ""
                 if op:
-                    op_dot = f'<circle cx="{X(op[0]):.1f}" cy="{Y(op[1]):.1f}" r="5.5" fill="#DC2626" stroke="white" stroke-width="1.5" /><text x="{X(op[0])+8:.1f}" y="{Y(op[1])-8:.1f}" font-size="9" fill="#DC2626" font-weight="700">Operating Point: Q={op[0]:,.0f}, Pwf={op[1]:,.0f}</text>'
+                    op_dot = f'<circle cx="{X(op[0]):.1f}" cy="{Y(op[1]):.1f}" r="5.5" fill="#10B981" stroke="white" stroke-width="1.5" /><text x="{X(op[0])+8:.1f}" y="{Y(op[1])-8:.1f}" font-size="9" fill="#059669" font-weight="700">Operating Point: Q={op[0]:,.0f}, Pwf={op[1]:,.0f}</text>'
                 grid = ""
                 for i in range(5):
                     vv = (i / 4.0) * ymax
@@ -459,7 +487,13 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
                     vv = (i / 4.0) * xmax
                     xx = X(vv)
                     grid += f'<line x1="{xx:.1f}" y1="{T}" x2="{xx:.1f}" y2="{H-B}" stroke="#E2E8F0" stroke-width="0.7" /><text x="{xx:.1f}" y="{H-B+14}" font-size="9" fill="#64748B" text-anchor="middle">{vv:,.0f}</text>'
-                chart_title = "Inflow Performance Relationship - IPR" if "Z" in str(page_name) or "IPR" in str(page_name) else f"Curve - {page_name}"
+                # v8.2: Z2 chart title = Nodal
+                if "z2" in _pn:
+                    chart_title = "Nodal - IPR vs VLP"
+                elif "Z" in str(page_name) or "IPR" in str(page_name):
+                    chart_title = "Inflow Performance Relationship - IPR"
+                else:
+                    chart_title = f"Curve - {page_name}"
                 chart_html = f"""
                 <div class="sec-title">3. CHART</div>
                 <div style="text-align:center; font-size:11px; font-weight:700; margin:6px 0 4px 0;">{chart_title}</div>
@@ -502,6 +536,13 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
     title_map = {"Z1": "Z1 - Well Performance v8 - Professional Report", "Z2": "Z2 - Advanced IPR v8 - Professional Report", "ZPro": "ZPro - Nodal Analysis v8 - Professional Report", "ZESP": "ZESP - ESP Design v8 - Professional Report", "WellMind": "WellMind - DCA Forecast v8 - Professional Report", "FieldSense": "FieldSense - Workover Economics v8 - Professional Report"}
     report_title = title_map.get(str(page_name).split("_")[0], f"{page_name} - Professional Report")
     _footer_skin = f"{float(_skin_live):.2f} (Tuned)" if _skin_live is not None else f"{GW.get('S','-')} (Initial)"
+    # v8.2: Results section title per page
+    if str(page_name).lower().startswith("z2"):
+        results_title = "2. RESULTS - Nodal - IPR vs VLP"
+    elif str(page_name).lower().startswith("zpro"):
+        results_title = "2. RESULTS - Nodal Analysis"
+    else:
+        results_title = "2. RESULTS - Darcy PI + Vogel IPR"
     html_report = f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{report_title} - {well_name}</title>
 <style>@page {{ size: A4; margin: 12mm; }} * {{ box-sizing: border-box; }} body {{ font-family: Arial, Helvetica, sans-serif; margin:0; background:#E5E7EB; color:#000; }} .page {{ width: 210mm; min-height: 297mm; margin: 0 auto; background:white; padding: 14mm 12mm 10mm 12mm; }} .top-title {{ text-align:center; font-size:14px; font-weight:800; color:#1E3A8A; margin:0; }} .top-sub {{ text-align:center; font-size:8.5px; color:#475569; margin:3px 0 8px 0; border-bottom:2.5px solid #1E3A8A; padding-bottom:6px; }} .sec-title {{ background:#1E3A8A; color:white; font-size:11px; font-weight:800; padding:5px 8px; margin:10px 0 0 0; }} table {{ width:100%; border-collapse:collapse; font-size:9.5px; }} td, th {{ border:1px solid #94A3B8; padding:4px 5px; text-align:left; }} th {{ background:#DBEAFE; color:#0F172A; font-size:9px; }} td b {{ font-weight:700; }} .foot {{ border-top:1px solid #0F172A; margin-top:10px; padding-top:5px; font-size:8px; color:#475569; text-align:center; }} .foot2 {{ font-size:8px; color:#94A3B8; text-align:center; margin-top:2px; }} @media print {{ body {{ background:white; }} .page {{ width:auto; min-height:auto; padding:0; }} }} @media(max-width:700px) {{ .page {{ width:100%; padding:12px; }} }}</style></head><body><div class="page">
 <div class="top-title">{report_title}</div>
@@ -509,7 +550,7 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
 <div class="sec-title">1. INPUT DATA</div>
 <table><tr><th>Parameter</th><th>Value</th><th>Parameter</th><th>Value</th></tr>{input_html}</table>
 {pvt_html}
-<div class="sec-title">2. RESULTS - Darcy PI + Vogel IPR</div>
+<div class="sec-title">{results_title}</div>
 <table><tr><th>Calculated Parameter</th><th>Value</th><th>Unit</th><th>Formula / Reference</th></tr>{result_html}</table>
 {chart_html}
 {diag_html}
