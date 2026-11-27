@@ -1,4 +1,4 @@
-# 08_ZSens.py - ZSens v9.1 FINAL - Z1 STYLE MATCHED
+# 08_ZSens.py - ZSens v9.2 FINAL - Z1 STYLE MATCHED
 import streamlit as st
 import numpy as np
 import pandas as pd
@@ -20,6 +20,7 @@ div[data-testid="stDataFrame"] { border-radius: 12px; }
 .banner p { color: #E0E7FF !important; font-size: 15px !important; margin: 0; }
 .source-card { background: #F8FAFC; border-left: 4px solid #2563EB; border-radius: 8px; padding: 14px 16px; margin-bottom: 16px; font-size: 14px; color: #1F2937; }
 .source-card b { color: #111827; }
+.section-title { background: #1E3A8A; color: white !important; border-radius: 8px; padding: 12px 16px; font-size: 15px; font-weight: 800; letter-spacing: 0.5px; text-transform: uppercase; margin: 24px 0 10px 0; }
 </style>
 """, unsafe_allow_html=True)
 
@@ -96,7 +97,6 @@ def vlp_raw(q, THP, WC, GOR, Tubing, depth=8000):
     return THP + hydro + fric
 
 # ===== 3. FROZEN CALIBRATION - FIXED ON IPR(Chain Q) =====
-# This forces Base Q = Chain Q exactly, error < 3 bpd
 ipr_at_chain = ipr_vogel(chain_q, Pr0, Pb0, PI0, AOF0)
 vlp_at_chain = vlp_raw(chain_q, THP0, WC0, GOR0, Tub0)
 cal_fixed = ipr_at_chain - vlp_at_chain
@@ -122,7 +122,7 @@ m3.metric("Error", f"{base_q - chain_q:+.1f} bpd")
 m4.metric("Cal (Frozen)", f"{cal_fixed:.1f} psi")
 
 # ===== 4. ONE DROPDOWN =====
-st.subheader("1. Sensitivity - Choose One Variable")
+st.markdown('<div class="section-title">1. Sensitivity - Which Variable Moves Q Most?</div>', unsafe_allow_html=True)
 st.write("Select one variable from the dropdown. Its table and chart will show alone.")
 var = st.selectbox("Choose Variable:", ["THP - Wellhead Pressure", "Water Cut - WC", "Tubing Size", "GOR", "Pr - Reservoir Pressure"])
 configs = {
@@ -153,7 +153,7 @@ expl = {
 st.info(f"Interpretation: {expl[var]}")
 
 # ===== 5. TORNADO =====
-st.subheader("2. Tornado - Which Variable Controls Your Well?")
+st.markdown('<div class="section-title">2. Tornado - Which Variable Moves Q Most?</div>', unsafe_allow_html=True)
 st.write("Green bar to the right = Q increased. Red bar to the left = Q decreased. Long bar = strong variable.")
 cases = [
     ("Pr +200", dict(Pr=Pr0 + 200)), ("Pr -400", dict(Pr=Pr0 - 400)),
