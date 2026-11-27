@@ -18,33 +18,73 @@ def _get_password():
         return DEFAULT_PASSWORD
 
 def check_password():
-    if "auth" not in st.session_state:
-        st.session_state["auth"] = False
-    if st.session_state["auth"]:
+    # FIXED: One key only. Old code used "auth" in utils and "password_correct" in app.py
+    # Now both are set together, so login works once, not twice.
+    if st.session_state.get("auth", False) or st.session_state.get("password_correct", False):
+        st.session_state["auth"] = True
+        st.session_state["password_correct"] = True
         return True
+
+    # FIXED: Hide Streamlit chrome on login - this is what made it look unprofessional
     st.markdown("""
-    <div style="background: linear-gradient(135deg,#0F172A,#1E3A8A); padding:28px; border-radius:14px; color:white; text-align:center; max-width:520px; margin: 40px auto;">
-      <h1 style="margin:0;">Z-PETROL v7</h1>
-      <p style="opacity:0.9; margin-top:8px;">Integrated Well Performance System</p>
-      <p style="opacity:0.7; font-size:13px;">Eng. Arzaq Al-Tairy | Ministry of Oil & Minerals - Yemen</p>
+    <style>
+        header[data-testid="stHeader"] { display: none !important; }
+        footer { visibility: hidden !important; }
+        [data-testid="stToolbar"] { display: none !important; }
+        [data-testid="stDecoration"] { display: none !important; }
+        [data-testid="stStatusWidget"] { display: none !important; }
+        [data-testid="collapsedControl"] { display: none !important; }
+        .main .block-container { padding-top: 12px !important; padding-bottom: 12px !important; max-width: 520px !important; }
+        .stTextInput input { border-radius: 10px !important; border: 1.5px solid #CBD5E1 !important; padding: 12px 14px !important; font-size: 16px !important; }
+        .stTextInput input:focus { border-color: #1E3A8A !important; box-shadow: 0 0 0 3px rgba(30,58,138,0.15) !important; }
+        .stButton button { border-radius: 10px !important; font-weight: 700 !important; font-size: 16px !important; padding: 12px !important; }
+    </style>
+    """, unsafe_allow_html=True)
+
+    # FIXED: Login card - SAME Gradient as Hero inside, NOT white page
+    st.markdown("""
+    <div style="background: linear-gradient(135deg,#0F172A 0%,#1E3A8A 55%,#2563EB 100%); padding:28px 24px 22px 24px; border-radius:16px 16px 0 0; color:white; text-align:center; box-shadow: 0 12px 32px rgba(15,23,42,0.30); margin-top: 18px;">
+      <div style="font-size:12px; letter-spacing:2.5px; opacity:0.75; font-weight:700;">MINISTRY OF OIL & MINERALS • YEMEN</div>
+      <div style="font-size:52px; margin: 10px 0 0 0;">🛢️</div>
+      <h1 style="margin:4px 0 0 0; font-size:34px; line-height:1.1;">Z-PETROL <span style="color:#FBBF24;">v7</span></h1>
+      <p style="margin:8px 0 0 0; opacity:0.88; font-size:14.5px;">Nodal • IPR • ESP • DCA • Monitoring</p>
+      <div style="margin-top:14px; display:inline-block; background:rgba(255,255,255,0.14); padding:5px 12px; border-radius:20px; font-size:12.5px;">● Secure Access • Eng. Arzaq Al-Tairy</div>
     </div>
     """, unsafe_allow_html=True)
-    st.markdown("### Login")
-    pw = st.text_input("Password", type="password", key="login_pw")
-    c1, c2 = st.columns([1, 2])
+
+    st.markdown("""
+    <div style="background:white; border:1.5px solid #E2E8F0; border-top:none; border-radius:0 0 16px 16px; padding:20px 20px 16px 20px; box-shadow: 0 8px 24px rgba(15,23,42,0.08);">
+      <div style="font-size:16px; font-weight:700; color:#0F172A; margin-bottom:2px;">Welcome back</div>
+      <div style="font-size:13.5px; color:#64748B; margin-bottom:14px;">Enter your password to continue to your wells.</div>
+    """, unsafe_allow_html=True)
+
+    pw = st.text_input("Password", type="password", key="login_pw", placeholder="Enter password", label_visibility="collapsed")
+    c1, c2 = st.columns([1, 1])
     with c1:
-        login = st.button("Login", type="primary", use_container_width=True)
+        login = st.button("Login →", type="primary", use_container_width=True, key="login_btn")
     with c2:
-        st.caption("Contact admin if you do not have access.")
+        st.markdown('<div style="font-size:12.5px; color:#94A3B8; padding-top:10px; text-align:right;">v7.0.0 • 2026</div>', unsafe_allow_html=True)
+    st.markdown("</div>", unsafe_allow_html=True)
+    st.markdown("""
+    <div style="text-align:center; margin-top:16px; font-size:12.5px; color:#94A3B8; line-height:1.6;">
+      © 2026 Eng. Arzaq Al-Tairy | Ministry of Oil & Minerals<br/>
+      Z1 → Z2 → ZPro → ZESP → WellMind → FieldSense
+    </div>
+    """, unsafe_allow_html=True)
+
     if login:
         if pw == _get_password():
             st.session_state["auth"] = True
+            st.session_state["password_correct"] = True
             st.rerun()
         else:
             st.error("Incorrect password. Please try again.")
             return False
-    st.caption("© 2026 Eng. Arzaq Al-Tairy | Z-PETROL v7")
     return False
+
+# Alias for new name - so app.py can call either one
+def check_password_styled():
+    return check_password()
 
 # --- Chain helpers - Single Source for PI ---
 def get_chain_pi():
@@ -62,7 +102,7 @@ def set_chain_value(key, value):
     st.session_state[key] = value
 
 def clear_chain():
-    for k in ["chain_PI", "chain_PI_source", "chain_S", "chain_AOF"]:
+    for k in ["chain_PI", "chain_PI_source", "chain_S", "chain_AOF", "chain_Q_nodal", "chain_Pwf_nodal", "chain_VLP_Pwh"]:
         if k in st.session_state:
             del st.session_state[k]
 
@@ -78,7 +118,6 @@ def get_template_df():
     }])
 
 def sidebar_global_well():
-    # Import here to avoid circular import - core_physics does not import utils
     try:
         from core_physics import validate_well_inputs, get_model_recommendation
     except Exception:
@@ -88,8 +127,6 @@ def sidebar_global_well():
     with st.sidebar:
         st.markdown("### Z-PETROL v7")
         st.caption("Global Well Library")
-
-        # --- Mode: Global vs Single ---
         mode_chain = st.radio(
             "Well Mode",
             ["Global Well (Excel / Manual)", "Single Mode (Per-App Input)"],
@@ -109,8 +146,6 @@ def sidebar_global_well():
             return "W-01 (Single)", GW, "Single"
 
         st.session_state["well_mode"] = "Global"
-
-        # --- 1. Upload Excel ---
         st.markdown("**1. Upload Well Library (Optional)**")
         uploaded = st.file_uploader("Upload Excel / CSV", type=["xlsx", "csv"], key="lib_upload")
         df_lib = None
@@ -129,7 +164,6 @@ def sidebar_global_well():
         st.download_button("Download Excel Template", data=tmpl.to_csv(index=False).encode("utf-8"),
                            file_name="ZPETROL_Well_Template.csv", mime="text/csv", use_container_width=True)
 
-        # --- 2. Manual Input - NO min/max - Validation only ---
         st.markdown("---")
         st.markdown("**2. Manual Input - Common Well Data**")
         st.caption("Common inputs only. App-specific inputs stay in each page. No hard limits - warnings only.")
@@ -137,8 +171,6 @@ def sidebar_global_well():
         well_manual = st.text_input("Well Name", value="W-01", key="man_well")
         field_manual = st.text_input("Field", value="Alif", key="man_field")
 
-        # FIX: Removed min/max. Old code clipped Pr to 8000, WC to 99, mu to 10.
-        # New code: value + step only. validate_well_inputs() warns, does not clip.
         c1, c2 = st.columns(2)
         Pr_m = c1.number_input("Pr (psi)", value=3200.0, step=50.0, key="man_Pr", help="Reservoir pressure. Typical 500-15000 psi. No hard limit.")
         Pb_m = c2.number_input("Pb (psi)", value=2500.0, step=50.0, key="man_Pb", help="Bubble point pressure. Typical 100-6000 psi.")
@@ -168,18 +200,15 @@ def sidebar_global_well():
         use_manual = st.checkbox("Use Manual Input", value=True, key="use_manual")
         st.markdown("---")
 
-        # --- Validation from core_physics - Same function for all pages ---
         if validate_well_inputs is not None:
             for level, msg in validate_well_inputs(Pr_m, Pb_m, Qtest_m, Pwf_m, GOR_m, API_m, WC_m, Depth_m):
                 if level == "ERROR":
                     st.error(msg)
                 elif level == "WARNING":
                     st.warning(msg)
-        # --- Model Recommendation ---
         if get_model_recommendation is not None:
             st.info(f"Model: {get_model_recommendation(Pr_m, Pb_m)}")
 
-        # --- Chain PI Display ---
         chain_pi = get_chain_pi()
         if chain_pi is not None:
             st.success(f"Chain PI (from {st.session_state.get('chain_PI_source','Z1')}): {chain_pi:.3f} bpd/psi")
@@ -192,7 +221,6 @@ def sidebar_global_well():
             effective_PI = float(PI_manual_m)
             st.caption(f"PI (Manual, no tuning yet): {effective_PI:.3f}")
 
-        # --- Choose Source ---
         if df_lib is not None and len(df_lib) > 0 and not use_manual:
             well_col = None
             for c in df_lib.columns:
@@ -258,8 +286,10 @@ def sidebar_global_well():
         st.caption(f"Pr {GW['Pr']:.0f} | Q_test {GW['Q_test']:.0f} | PI {GW['PI']:.2f} | Pb {GW['Pb']:.0f}")
 
     return active, GW, mode_chain
-    def download_report(well_name, page_name, GW, results_dict, df_curve):
-    import streamlit as st
+
+# --- FIXED: download_report was indented inside sidebar_global_well, after return ---
+# It never ran. Now it is top-level, so all pages can call it.
+def download_report(well_name, page_name, GW, results_dict, df_curve):
     from datetime import datetime
     lines = []
     lines.append(f"Z-PETROL v7 - {page_name} Report")
