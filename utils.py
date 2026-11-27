@@ -1,4 +1,4 @@
-# utils.py - Z-PETROL v8.8 FINAL - LOCKED | Sidebar + Auth + Global Well + Chain
+# utils.py - Z-PETROL v8.9 FINAL - LOCKED | Sidebar + Auth + Global Well + Chain
 # CLEAN RULES:
 # 1. No reports.py. Single report = download_report() here.
 # 2. Input table = TRUE inputs only. No Bo / mu / PI in Input.
@@ -33,6 +33,8 @@
 #     Results title = 2. RESULTS - ZAssistant Summary (was Darcy PI + Vogel IPR).
 #     _lookup: ZAssistant keys mapped - Q Nodal/Pwf Nodal/Q Vogel/Gap Test=STB/D/psi/%, AI Engine/Model=-.
 #     ZAssistant chart SKIPPED in report (summary row, NOT IPR). Z1/Z2/ZPro/ZESP/WellMind/FieldSense unchanged.
+# 16. v8.9 FIX: Z2/ZPro report chart labels ONLY - Test label above, Operating label below, Pb label shifted if close.
+#     No calculation, no IPR, no VLP, no Z1/Z2/ZPro/ZESP/WellMind/FieldSense/ZAssistant logic changed. Z2 code untouched.
 import streamlit as st
 import pandas as pd
 
@@ -82,7 +84,7 @@ def check_password():
     with c1:
         login = st.button("Login →", type="primary", use_container_width=True, key="login_btn")
     with c2:
-        st.markdown('<div style="font-size:12.5px; color:#94A3B8; padding-top:10px; text-align:right;">v8.8.0 • 2026</div>', unsafe_allow_html=True)
+        st.markdown('<div style="font-size:12.5px; color:#94A3B8; padding-top:10px; text-align:right;">v8.9.0 • 2026</div>', unsafe_allow_html=True)
     st.markdown("</div>", unsafe_allow_html=True)
     st.markdown("""
     <div style="text-align:center; margin-top:16px; font-size:12.5px; color:#94A3B8; line-height:1.6;">
@@ -534,24 +536,40 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
                     else:
                         lbl = name
                     legend += f'<span style="margin-right:10px; font-size:9px;"><span style="display:inline-block; width:14px; height:2px; background:{col}; vertical-align:middle;"></span> {_html.escape(lbl)}</span>'
+                # v8.9 FIX: Pb label shifted if it collides with Operating/Test labels. Display only.
                 pb_line = ""
                 if not _is_zesp:
                     try:
                         pb = float(GW.get("Pb", 0))
                         if 0 < pb < ymax:
-                            pb_line = f'<line x1="{L}" y1="{Y(pb):.1f}" x2="{W-R}" y2="{Y(pb):.1f}" stroke="#16A34A" stroke-width="1.2" stroke-dasharray="5,4" /><text x="{W-R-2}" y="{Y(pb)-4:.1f}" font-size="9" fill="#16A34A" text-anchor="end">Pb = {pb:,.0f} psi</text>'
+                            _pb_y = Y(pb)
+                            _pb_label_y = _pb_y - 4
+                            if op is not None and abs(_pb_y - Y(op[1])) < 16:
+                                _pb_label_y = _pb_y + 14
+                            if qt is not None and abs(_pb_y - Y(pt)) < 16:
+                                _pb_label_y = _pb_y + 14
+                            _pb_label_y = min(max(_pb_label_y, T + 8), H - B - 4)
+                            pb_line = f'<line x1="{L}" y1="{Y(pb):.1f}" x2="{W-R}" y2="{Y(pb):.1f}" stroke="#16A34A" stroke-width="1.2" stroke-dasharray="5,4" /><text x="{W-R-2}" y="{_pb_label_y:.1f}" font-size="9" fill="#16A34A" text-anchor="end">Pb = {pb:,.0f} psi</text>'
                     except Exception:
                         pass
+                # v8.9 FIX: Test above, Operating below - no overlap. Display only.
                 test_dot = ""
                 if qt is not None:
                     lx = min(X(qt) + 8, W - R - 140)
-                    ly = Y(pt) - 8
+                    ly = Y(pt) - 10
+                    if op is not None and abs(Y(pt) - Y(op[1])) < 24:
+                        ly = Y(pt) - 22
                     if ly < T + 6:
                         ly = Y(pt) + 16
+                    ly = min(max(ly, T + 8), H - B - 4)
                     test_dot = f'<circle cx="{X(qt):.1f}" cy="{Y(pt):.1f}" r="4.5" fill="#DC2626" stroke="white" stroke-width="1.5" /><text x="{lx:.1f}" y="{ly:.1f}" font-size="9" fill="#DC2626">Test: Q={qt:,.0f}, Pwf={pt:,.0f}</text>'
                 op_dot = ""
                 if op:
-                    op_dot = f'<circle cx="{X(op[0]):.1f}" cy="{Y(op[1]):.1f}" r="5.5" fill="#10B981" stroke="white" stroke-width="1.5" /><text x="{X(op[0])+8:.1f}" y="{Y(op[1])-8:.1f}" font-size="9" fill="#059669" font-weight="700">Operating Point: Q={op[0]:,.0f}, Pwf={op[1]:,.0f}</text>'
+                    _op_label_y = Y(op[1]) + 18
+                    if qt is not None and abs(Y(op[1]) - Y(pt)) < 24:
+                        _op_label_y = Y(op[1]) + 26
+                    _op_label_y = min(max(_op_label_y, T + 8), H - B - 4)
+                    op_dot = f'<circle cx="{X(op[0]):.1f}" cy="{Y(op[1]):.1f}" r="5.5" fill="#10B981" stroke="white" stroke-width="1.5" /><text x="{X(op[0])+8:.1f}" y="{_op_label_y:.1f}" font-size="9" fill="#059669" font-weight="700">Operating Point: Q={op[0]:,.0f}, Pwf={op[1]:,.0f}</text>'
                 grid = ""
                 for i in range(5):
                     vv = (i / 4.0) * ymax
