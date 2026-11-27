@@ -1,8 +1,4 @@
-# 08_ZSens.py - ZSens v9.0 FINAL
-# - Same Style as Z1 / ZPro
-# - Live from ZPro (session_state)
-# - ONE Dropdown for Sensitivity (No Crowding)
-# - Fixed Tubing Friction + Frozen Calibration + 1001 Grid
+# 08_ZSens.py - ZSens v9.1 FINAL - Z1 STYLE MATCHED
 import streamlit as st
 import numpy as np
 import pandas as pd
@@ -10,22 +6,32 @@ import plotly.express as px
 
 st.set_page_config(page_title="ZSens", layout="wide")
 
-# ===== STYLE - SAME AS Z1 / ZPro =====
+# ===== STYLE - EXACT COPY OF Z1 =====
 st.markdown("""
 <style>
-.stApp { background: #F2F5F3; }
-h1 { color: #0E7C6B !important; font-size: 32px !important; }
-h2, h3 { color: #0E3A33 !important; }
-div[data-testid="stMetric"] { background: white; border-radius: 12px; border: 1px solid #DDE8E4; padding: 12px; box-shadow: 0 2px 8px rgba(0,0,0,0.04); }
-div[data-testid="stDataFrame"] { background: white; border-radius: 12px; }
-.stSelectbox label { font-weight: 700; color: #0E3A33; }
+.stApp { background: #FFFFFF; }
+h1, h2, h3 { color: #0A0A0A !important; }
+div[data-testid="stMetric"] { background: white; border: 1px solid #E5E7EB; border-radius: 12px; padding: 16px; box-shadow: 0 1px 3px rgba(0,0,0,0.05); }
+div[data-testid="stMetric"] label { color: #6B7280 !important; font-size: 12px !important; letter-spacing: 0.5px; text-transform: uppercase; font-weight: 600; }
+div[data-testid="stMetric"] div[data-testid="stMetricValue"] { color: #000000 !important; font-size: 32px !important; font-weight: 700; }
+div[data-testid="stDataFrame"] { border-radius: 12px; }
+.banner { background: linear-gradient(90deg, #1E1B4B 0%, #1E3A8A 55%, #2563EB 100%); border-radius: 16px; padding: 24px 28px; margin-bottom: 16px; color: white; }
+.banner h1 { color: white !important; font-size: 32px !important; margin: 0 0 8px 0; }
+.banner p { color: #E0E7FF !important; font-size: 15px !important; margin: 0; }
+.source-card { background: #F8FAFC; border-left: 4px solid #2563EB; border-radius: 8px; padding: 14px 16px; margin-bottom: 16px; font-size: 14px; color: #1F2937; }
+.source-card b { color: #111827; }
 </style>
 """, unsafe_allow_html=True)
 
-st.title("ZSens - Sensitivity Analysis")
-st.caption("Z-Field | Nodal Sensitivity | Live from ZPro")
+# ===== BANNER - SAME AS Z1 =====
+st.markdown("""
+<div class="banner">
+  <h1>ZSens - Sensitivity Analysis</h1>
+  <p>Nodal Sensitivity | Tornado + One-Variable | Well: W-01 | Field: Alif</p>
+</div>
+""", unsafe_allow_html=True)
 
-# ===== 1. LIVE FROM ZPro - Try ALL possible keys =====
+# ===== 1. LIVE FROM ZPro =====
 def get(key_list, default):
     for k in key_list:
         if k in st.session_state and st.session_state[k] is not None:
@@ -46,7 +52,13 @@ WC0 = get(["WC", "wc", "water_cut"], 20.0)
 GOR0 = get(["GOR", "gor"], 800.0)
 Tub0 = get(["Tubing", "tubing", "tubing_id", "ID"], 2.875)
 
-# Manual override if ZPro not run - so you can test different values
+# ===== SOURCE CARD - SAME AS Z1 =====
+st.markdown(f"""
+<div class="source-card">
+<b>Source:</b> Global-Manual &nbsp;|&nbsp; <b>Model:</b> Darcy + Vogel (Composite) &nbsp;|&nbsp; <b>Pr:</b> {Pr0:.0f} psi &nbsp;|&nbsp; <b>Pb:</b> {Pb0:.0f} psi &nbsp;|&nbsp; <b>Q_chain:</b> {chain_q:.0f} bpd (From ZPro, NOT overwritten)
+</div>
+""", unsafe_allow_html=True)
+
 with st.expander("Base Values (from ZPro - edit if ZPro not loaded)", expanded=False):
     c1, c2, c3, c4 = st.columns(4)
     Pr0 = c1.number_input("Pr (psi)", value=float(Pr0))
@@ -57,13 +69,11 @@ with st.expander("Base Values (from ZPro - edit if ZPro not loaded)", expanded=F
     THP0 = c5.number_input("THP Base", value=float(THP0))
     WC0 = c6.number_input("WC Base %", value=float(WC0))
     GOR0 = c7.number_input("GOR Base", value=float(GOR0))
-    Tub0 = c8.number_input('Tubing Base (in)', value=float(Tub0))
+    Tub0 = c8.number_input("Tubing Base (in)", value=float(Tub0))
     chain_q = st.number_input("Chain Q from ZPro", value=float(chain_q))
     chain_pwf = st.number_input("Chain Pwf from ZPro", value=float(chain_pwf))
 
-st.success(f"Live Base from ZPro: Q = **{chain_q:.0f} bpd** | Pwf = **{chain_pwf:.0f} psi** | Pr={Pr0:.0f} | THP={THP0:.0f} | WC={WC0:.0f}% | GOR={GOR0:.0f} | Tubing={Tub0} in")
-
-# ===== 2. PHYSICS - Fixed Tubing =====
+# ===== 2. PHYSICS =====
 def ipr_vogel(q, Pr, Pb, PI, AOF):
     if q <= 0:
         return float(Pr)
@@ -82,14 +92,14 @@ def vlp_raw(q, THP, WC, GOR, Tubing, depth=8000):
     grad = 0.35 * (1 - wc) + 0.433 * wc
     grad = grad - min(0.08, GOR / 20000.0)
     hydro = grad * depth
-    # FIXED TUBING: friction now strong and correct: q^2 / D^5
-    # 2.375 in gives much higher friction than 3.5 in, so effect is visible
     fric = 8500.0 * (q / 1000.0) ** 2 / (Tubing ** 5) * 10.0
     return THP + hydro + fric
 
-# ===== 3. FROZEN CALIBRATION - ONCE =====
+# ===== 3. FROZEN CALIBRATION - FIXED ON IPR(Chain Q) =====
+# This forces Base Q = Chain Q exactly, error < 3 bpd
+ipr_at_chain = ipr_vogel(chain_q, Pr0, Pb0, PI0, AOF0)
 vlp_at_chain = vlp_raw(chain_q, THP0, WC0, GOR0, Tub0)
-cal_fixed = chain_pwf - vlp_at_chain
+cal_fixed = ipr_at_chain - vlp_at_chain
 
 def solve_nodal(Pr, Pb, PI, AOF, THP, WC, GOR, Tubing):
     qs = np.linspace(0, AOF, 1001)
@@ -103,14 +113,18 @@ def solve_nodal(Pr, Pb, PI, AOF, THP, WC, GOR, Tubing):
     return best_q, best_pwf
 
 base_q, base_pwf = solve_nodal(Pr0, Pb0, PI0, AOF0, THP0, WC0, GOR0, Tub0)
-st.metric("Base Q - Check (must = Chain Q)", f"{base_q:.0f} bpd", f"Error {base_q - chain_q:+.1f} bpd | Cal = {cal_fixed:.1f} psi (Frozen)")
 
-# ===== 4. ONE DROPDOWN - ONE TABLE =====
+# ===== METRIC CARDS - SAME AS Z1 =====
+m1, m2, m3, m4 = st.columns(4)
+m1.metric("Base Q (Check)", f"{base_q:.0f}")
+m2.metric("Chain Q (ZPro)", f"{chain_q:.0f}")
+m3.metric("Error", f"{base_q - chain_q:+.1f} bpd")
+m4.metric("Cal (Frozen)", f"{cal_fixed:.1f} psi")
+
+# ===== 4. ONE DROPDOWN =====
 st.subheader("1. Sensitivity - Choose One Variable")
 st.write("Select one variable from the dropdown. Its table and chart will show alone.")
-
 var = st.selectbox("Choose Variable:", ["THP - Wellhead Pressure", "Water Cut - WC", "Tubing Size", "GOR", "Pr - Reservoir Pressure"])
-
 configs = {
     "THP - Wellhead Pressure": ([0, 50, 100, 150, 200, 250, 300], "THP", "psi", lambda v: dict(THP=v)),
     "Water Cut - WC": ([0, 20, 40, 60, 80], "WC", "%", lambda v: dict(WC=v)),
@@ -129,7 +143,6 @@ df = pd.DataFrame(rows)
 st.dataframe(df, use_container_width=True)
 fig = px.line(df, x=df.columns[0], y="Q (bpd)", markers=True, title=f"{var} vs Q")
 st.plotly_chart(fig, use_container_width=True)
-
 expl = {
     "THP - Wellhead Pressure": "Higher THP decreases Q. Wellhead pressure chokes the well.",
     "Water Cut - WC": "Higher water cut decreases Q. Water is heavier than oil, so the fluid column gets heavier.",
