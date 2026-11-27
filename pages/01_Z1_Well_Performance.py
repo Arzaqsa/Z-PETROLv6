@@ -5,6 +5,7 @@
 # 2. No overwrite of Q_test. Q_test is measured.
 # 3. Chain PI is float, NOT dict. utils.get_chain_pi() expects float.
 # 4. Professional Layout: Header + Audit + 4 KPI + Chart + Table + Report
+# FIX v7.4.3: T_res default = GW['T_F'] (Single Source of Truth). Gradient is fallback only.
 import streamlit as st
 import numpy as np
 import pandas as pd
@@ -77,9 +78,11 @@ if has_error:
 with st.sidebar:
     st.markdown("---")
     st.header("Z1 - PVT & Tuning")
-    # T_res from Depth gradient, editable. 1.5 F/100ft + 80 F surface.
-    T_res_default = 80.0 + Depth * 0.015
-    T_res = st.number_input("T_res (F)", value=float(T_res_default), step=5.0, key="z1_Tres", help="From Depth gradient, editable. Old code used 220F fixed.")
+    # FIX v7.4.3: T_res from GW['T_F'] first. Gradient is fallback only if GW has no T.
+    # Old bug: T_res_default = 80 + Depth*0.015 = 200, ignored GW T_F=180
+    # New: GW is Single Source of Truth
+    T_res_default = float(GW.get("T_F", 80.0 + Depth * 0.015))
+    T_res = st.number_input("T_res (F)", value=float(T_res_default), step=5.0, key="z1_Tres", help="From Global Well T_F. Gradient 80 + Depth*0.015 is fallback only if GW has no T.")
     gas_gravity = st.number_input("Gas Gravity", value=float(GW.get("gas_gravity", 0.75)), step=0.01, key="z1_gg")
     re_rw = st.number_input("re/rw", value=float(GW.get("re_rw", 2000.0)), step=100.0, key="z1_rerw", help="Must be > 1")
     st.markdown("---")
@@ -109,11 +112,8 @@ AOF = vogel_aof(Pr, Pb, PI_used)
 Q_at_Pwf = vogel_q(Pr, Pb, PI_used, Pwf_test)
 
 # --- 4. CHAIN - FIXED: Float, NOT dict ---
-# Old code: st.session_state["chain_PI"] = {} -> broke utils.get_chain_pi()
-# New code: use utils.set_chain_pi(float, source) -> stores float
 if use_tuning and Q_test > 0 and PI_used > 0:
     set_chain_pi(float(PI_used), source="Z1")
-    # Store extra chain values as separate keys, NOT inside chain_PI
     st.session_state["chain_S_tuned"] = float(S_tuned)
     st.session_state["chain_Bo"] = float(Bo)
     st.session_state["chain_mu"] = float(mu_o)
@@ -143,7 +143,6 @@ fig.add_trace(go.Scatter(x=q_darcy_arr, y=pwf_arr, mode="lines", name=f"IPR Darc
 if Q_test > 0:
     fig.add_trace(go.Scatter(x=[Q_test], y=[Pwf_test], mode="markers", name="Test Point", marker=dict(color="#EF4444", size=12, symbol="diamond")))
 fig.add_trace(go.Scatter(x=[AOF], y=[0], mode="markers", name=f"AOF {AOF:.0f}", marker=dict(color="#F97316", size=10)))
-# Pr / Pb lines
 fig.add_hline(y=Pr, line_dash="dot", line_color="grey", annotation_text=f"Pr {Pr:.0f}")
 fig.add_hline(y=Pb, line_dash="dot", line_color="orange", annotation_text=f"Pb {Pb:.0f}")
 fig.update_layout(title=f"IPR - {active} | Vogel PROSPER", xaxis_title="Q (bpd)", yaxis_title="Pwf (psi)", template="plotly_white", height=450, legend=dict(orientation="h", y=-0.15))
