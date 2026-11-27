@@ -78,7 +78,6 @@ def vogel_q(Pr, Pb, PI, Pwf):
         return 0.0
     if Pwf < 0:
         Pwf = 0.0
-    # Case 1: Undersaturated - Pr > Pb - Composite
     if Pb is not None and Pr > Pb and Pb > 0:
         if Pwf >= Pb:
             return float(PI * (Pr - Pwf))
@@ -86,8 +85,6 @@ def vogel_q(Pr, Pb, PI, Pwf):
         Qmax = Qb + PI * Pb / 1.8
         factor = 1 - 0.2 * (Pwf / Pb) - 0.8 * (Pwf / Pb) ** 2
         return float(Qb + (Qmax - Qb) * factor)
-    # Case 2 & 3: Saturated - Pr <= Pb - Pure Vogel on Pr
-    # Qmax = PI * Pr / 1.8, Q = Qmax * [1 - 0.2*(Pwf/Pr) - 0.8*(Pwf/Pr)^2]
     Qmax = PI * Pr / 1.8
     factor = 1 - 0.2 * (Pwf / Pr) - 0.8 * (Pwf / Pr) ** 2
     return float(Qmax * factor)
@@ -100,7 +97,6 @@ def vogel_pwf(Pr, Pb, PI, Q):
         return float(Pr)
     if PI is None or PI <= 0 or Pr is None or Pr <= 0:
         return 0.0
-    # Undersaturated
     if Pb is not None and Pr > Pb and Pb > 0:
         Qb = PI * (Pr - Pb)
         if Q <= Qb:
@@ -112,7 +108,6 @@ def vogel_pwf(Pr, Pb, PI, Q):
         disc = 0.04 - 4 * 0.8 * (R - 1)
         x = (-0.2 + np.sqrt(max(0.0, disc))) / (2 * 0.8)
         return float(Pb * max(0.0, min(1.0, x)))
-    # Saturated - Pure Vogel
     Qmax = PI * Pr / 1.8
     if Qmax <= 0:
         return 0.0
@@ -132,12 +127,6 @@ def get_ipr_curve(Pr, Pb, PI, n=50):
 
 # --- Tuning - Skin, NOT Factor ---
 def tune_skin(Pr, Pb, kh, Bo, mu, re_rw, S_orig, Q_test, Pwf_test):
-    """
-    Returns: PI_tuned, S_tuned, status
-    PROSPER logic: find PI that passes through (Q_test, Pwf_test),
-    then convert PI to Skin.
-    No clamp. If S_tuned is absurd, warn, don't clip silently.
-    """
     if Q_test is None or Pwf_test is None or Q_test <= 0 or Pwf_test <= 0:
         PI0 = darcy_pi(kh, Bo, mu, re_rw, S_orig)
         return PI0, S_orig, "NO_TEST"
@@ -156,16 +145,17 @@ def tune_skin(Pr, Pb, kh, Bo, mu, re_rw, S_orig, Q_test, Pwf_test):
         status = "TUNED_BY_SKIN"
     return float(PI_tuned), float(S_tuned), status
 
-# --- PVT - Vasquez-Beggs + DAK - One version ---
+# --- PVT - Vasquez-Beggs + DAK - FIXED: Standing corr uses T_F, NOT P ---
 def pvt_at(P, T_F, API, gas_gravity, GOR):
     """Returns Rs, Bo, Z, mu_o. Used by ALL apps."""
     if P is None or P <= 0:
         return {"Rs": 0.0, "Bo": 1.0, "Z": 1.0, "mu_o": 1.0, "gamma_gs": float(gas_gravity)}
-    # gamma_gs - Standing correction - Uses P, NOT 100 fixed
+    # FIX: Standing correction uses T_F (Reservoir Temp), NOT P.
+    # Old bug: corr = 1 + 5.912e-5 * API * P * log10(P/114.7) -> gamma_gs collapsed to 0.11, Rs collapsed to 64
+    # Correct: corr = 1 + 5.912e-5 * API * T_F * log10(P/114.7)
     try:
-        # Standing: corr = 1 + 5.912e-5 * API * P * log10(P / 114.7) - only if P > 114.7
         if P > 114.7:
-            corr = 1.0 + 5.912e-5 * API * P * np.log10(P / 114.7)
+            corr = 1.0 + 5.912e-5 * API * T_F * np.log10(P / 114.7)
         else:
             corr = 1.0
         g_gs = gas_gravity / corr if corr > 0 else gas_gravity
