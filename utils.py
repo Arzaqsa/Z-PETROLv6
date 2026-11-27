@@ -1,4 +1,4 @@
-# utils.py - Z-PETROL v8.5 FINAL - LOCKED | Sidebar + Auth + Global Well + Chain
+# utils.py - Z-PETROL v8.6 FINAL - LOCKED | Sidebar + Auth + Global Well + Chain
 # CLEAN RULES:
 # 1. No reports.py. Single report = download_report() here.
 # 2. Input table = TRUE inputs only. No Bo / mu / PI in Input.
@@ -19,6 +19,10 @@
 #     _lookup: PIP unit = psi, NOT bpd/psi. Same substring bug fixed.
 #     ZESP chart Y-axis NO LONGER inverted: 0 at bottom, max at top. Z1/Z2/ZPro IPR charts stay inverted (PROSPER).
 #     ZESP + Z1 / Z2 / ZPro unchanged otherwise. ZESP v8 LOCKED.
+# 13. v8.6 FIX: WellMind report: Results title = 2. RESULTS - WellMind DCA (was Darcy PI + Vogel IPR).
+#     _fmt: >=100 = 0 decimals (was 1 decimal -> 379.0, 800.0, 150.0). Now Actual=379, GOR=800, Breakthrough=150.
+#     _lookup: WellMind keys mapped - Actual/Expected/Gap=STB/D, Gap pct=%, Breakthrough=days, PI Used = Z1 Tuned or GW Manual.
+#     WellMind chart SKIPPED in report (time-based, NOT IPR). App chart is correct. Z1/Z2/ZPro/ZESP unchanged.
 import streamlit as st
 import pandas as pd
 
@@ -68,7 +72,7 @@ def check_password():
     with c1:
         login = st.button("Login →", type="primary", use_container_width=True, key="login_btn")
     with c2:
-        st.markdown('<div style="font-size:12.5px; color:#94A3B8; padding-top:10px; text-align:right;">v8.5.0 • 2026</div>', unsafe_allow_html=True)
+        st.markdown('<div style="font-size:12.5px; color:#94A3B8; padding-top:10px; text-align:right;">v8.6.0 • 2026</div>', unsafe_allow_html=True)
     st.markdown("</div>", unsafe_allow_html=True)
     st.markdown("""
     <div style="text-align:center; margin-top:16px; font-size:12.5px; color:#94A3B8; line-height:1.6;">
@@ -291,8 +295,9 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
             "zatpwftest": ("-", "DAK Z-factor at Pwf"), "zatpwf": ("-", "DAK Z-factor at Pwf"), "z": ("-", "DAK Z-factor"), "zfactor": ("-", "DAK Z-factor"),
             "tresf": ("F", "Reservoir Temperature"), "tres": ("F", "Reservoir Temperature"), "t": ("F", "Reservoir Temperature"),
             "pi": ("bpd/psi", "kh / [141.2*Bo*mu*(ln(re/rw)-0.75+S)]"), "pidarcy": ("bpd/psi", "kh / [141.2*Bo*mu*(ln(re/rw)-0.75+S)]"),
-            "piused": ("bpd/psi", "Tuned PI - Skin Only"), "pituned": ("bpd/psi", "Tuned PI - Skin Only"),
+            "piused": ("bpd/psi", "PI Used - Z1 Tuned or GW Manual (see PI Source)"), "pituned": ("bpd/psi", "Tuned PI - Skin Only"),
             "pifromz1": ("bpd/psi", "PI from Z1 - Tuned - Skin Only"),
+            "pimanual": ("bpd/psi", "PI Manual - GW, Z1 NOT run"),
             "pisource": ("-", "PI Source - Z1 Tuned / Manual"),
             "tubingid": ("in", "Tubing Inner Diameter"),
             "pwhthp": ("psi", "Wellhead / THP Pressure"),
@@ -309,14 +314,24 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
             "tuningstatus": ("-", "Tuning: Skin Only - PROSPER"), "tunedbyskin": ("-", "Tuning: Skin Only - PROSPER"),
             "tdh": ("ft", "Total Dynamic Head"), "stages": ("-", "TDH / Head per Stage"), "amps": ("A", "Motor Current"), "hp": ("HP", "Motor Power"),
             "npv": ("USD", "Net Present Value"), "payout": ("months", "Payback Period"),
-            # v8.5 FIX: PIP must NOT fall through to PI
             "pip": ("psi", "Pump Intake Pressure - Pwf - Depth x Grad"), "pippsi": ("psi", "Pump Intake Pressure - Pwf - Depth x Grad"),
             "pwfdesign": ("psi", "Vogel IPR at Q Design"), "pwfdesignpsi": ("psi", "Vogel IPR at Q Design"),
+            # v8.6 FIX: WellMind keys
+            "actualnowbpd": ("STB/D", "Last Test Rate"),
+            "expectedvogelbpd": ("STB/D", "Vogel Expected at Current Pwf"),
+            "gapbpd": ("STB/D", "Expected - Actual"),
+            "gappct": ("%", "Gap / Expected x 100"),
+            "topconfidence": ("%", "Fault Confidence"),
+            "bvalue": ("-", "Arps Decline Exponent b"),
+            "eurremainingstb": ("STB", "EUR Remaining - Arps"),
+            "npvusd": ("USD", "Net Present Value"),
+            "breakthroughday": ("days", "Chan Breakthrough Day"),
+            "wcnewcalcpct": ("%", "WC After Shut-off - Calculated"),
+            "pwfcurrent": ("psi", "Current Flowing Pressure"),
         }
         if k in exact:
             return exact[k]
         for kk in sorted(exact.keys(), key=len, reverse=True):
-            # v8.5: never match "pi" inside "pip"
             if kk == "pi" and k.startswith("pip"):
                 continue
             if kk in k and len(kk) >= 3:
@@ -351,18 +366,17 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
                 return f"{f:.0f}"
             if "skin" in nk:
                 return f"{f:.2f}"
-            # v8.5 FIX: PIP is pressure, NOT PI. Check PIP BEFORE PI, exact match only.
             if nk in ("pip", "pippsi", "pwf", "pwfdesign", "pwfdesignpsi", "pr", "pb", "pwh", "pwhthp"):
                 return f"{f:,.0f}"
-            # v8.5 FIX: PI exact only, NOT substring "pi" in "pip"
-            if nk in ("pi", "pituned", "piused", "pifromz1", "pidarcy"):
+            if nk in ("pi", "pituned", "piused", "pifromz1", "pidarcy", "pimanual"):
                 return f"{f:.3f}"
-            if nk in ("aof", "qb", "qmax", "qtest", "qo", "qoperating", "qnodal", "gaptotest"):
+            if nk in ("aof", "qb", "qmax", "qtest", "qo", "qoperating", "qnodal", "gaptotest", "actualnowbpd", "expectedvogelbpd", "gapbpd", "breakthroughday"):
                 return f"{f:,.0f}"
             if abs(f) >= 1000:
                 return f"{f:,.0f}"
+            # v8.6 FIX: >=100 = 0 decimals, was 1 decimal -> 379.0, 800.0, 150.0
             if abs(f) >= 100:
-                return f"{f:,.1f}"
+                return f"{f:,.0f}"
             return f"{f:,.4f}".rstrip("0").rstrip(".") if "." in f"{f:,.4f}" else f"{f:,.2f}"
         except Exception:
             return str(v)
@@ -406,7 +420,11 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
 
     chart_html = ""
     try:
-        df_curve = pd.DataFrame(df_curve).copy()
+        # v8.6 FIX: WellMind chart is time-based, NOT IPR. Skip utils chart.
+        if "wellmind" in str(page_name).lower():
+            df_curve = pd.DataFrame({"_skip": []})
+        else:
+            df_curve = pd.DataFrame(df_curve).copy()
         cols = list(df_curve.columns)
         if len(cols) >= 2:
             q_col = None
@@ -463,7 +481,6 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
                 xmax = _math.ceil(max(all_x) / 500.0) * 500.0
                 _ymax_raw = max(all_y) if _is_zesp else max(float(GW.get("Pr", max(all_y))), max(all_y))
                 ymax = _math.ceil(_ymax_raw / 1000.0) * 1000.0
-                # v8.5 FIX: ZESP = normal Y (0 bottom). IPR = inverted Y (0 top, PROSPER).
                 def X(x): return L + (x / xmax) * (W - L - R) if xmax else L
                 def Y(y):
                     if _is_zesp:
@@ -570,6 +587,8 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
         results_title = "2. RESULTS - Nodal Analysis"
     elif str(page_name).lower().startswith("zesp"):
         results_title = "2. RESULTS - ESP Design"
+    elif str(page_name).lower().startswith("wellmind"):
+        results_title = "2. RESULTS - WellMind DCA"
     else:
         results_title = "2. RESULTS - Darcy PI + Vogel IPR"
     html_report = f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{report_title} - {well_name}</title>
