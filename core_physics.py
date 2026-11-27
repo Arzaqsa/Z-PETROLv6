@@ -1,4 +1,4 @@
-# core_physics.py - Z-PETROL v8.0 FINAL - LOCKED | Single Source of Truth
+# core_physics.py - Z-PETROL v8.1 FINAL - LOCKED | Single Source of Truth
 # PROSPER-Style: Darcy + Vogel + Skin Tuning + Vasquez-Beggs + DAK + VLP
 # RULES:
 # 1. No Factor tuning. Tuning = Skin only.
@@ -6,8 +6,10 @@
 # 3. No hardcoded well. All inputs passed in.
 # 4. Vogel has 3 cases: Pr > Pb, Pr == Pb, Pr < Pb
 # 5. No Hard Clip. Validation returns warnings, does not clip.
-# 6. VLP lives HERE ONLY. Z2 / ZPro / ZESP call vlp_pwf(), they do NOT have their own VLP.
-# 7. v8.0 FIX: validate duplicate condition removed. No physics change.
+# 6. VLP lives HERE ONLY. Z2 / ZPro / ZESP call vlp_pwf_segmented(), they do NOT have their own VLP.
+#    vlp_pwf() Old kept for backward compat only.
+# 7. v8.1 FIX: Added vlp_pwf_segmented() - 50 seg, PVT per seg, Free Gas. Moved from Z2 v7 to Core.
+# 8. v8.0 FIX: validate duplicate condition removed. No physics change.
 import numpy as np
 
 def validate_well_inputs(Pr, Pb, Q_test, Pwf_test, GOR, API, WC, Depth):
@@ -248,6 +250,7 @@ def get_vlp_curve(Q_grid, GOR, Rs, Z, T_F, P_wh, Depth, Tubing_ID, API, WC, gas_
         qw = float(q) * (float(WC) / 100.0)
         out.append(vlp_pwf(q, qo, qw, GOR, Rs, Z, T_F, P_wh, Depth, Tubing_ID, API, WC, gas_gravity))
     return np.array(out)
+
 # --- VLP Segmented v8.1 - CANONICAL for Z2 / ZPro / ZESP ---
 # Moved from Z2 v7 to Core. Z2/ZPro/ZESP MUST call this, no local VLP.
 # Physics: 50 segments, PVT from pvt_at() per segment, Free Gas Homogeneous, Hydrostatic + Friction.
