@@ -5,6 +5,7 @@
 # 3. VLP: Hydrostatic + Friction, 50 segments, PVT from Core, No cap.
 # 4. Professional Layout: Header + Audit + 4 KPI + Chart + Table + Report
 # FIX v7.4.4: T_res from GW['T_F'] + VLP includes Free Gas (Homogeneous). No Factor.
+# FIX v7.4.5: Hide Q=0 Static point from CHART ONLY. Calculation unchanged. Q_nodal same.
 import streamlit as st
 import numpy as np
 import pandas as pd
@@ -79,7 +80,6 @@ if "Z1_NOT_RUN" in tune_status:
 with st.sidebar:
     st.markdown("---")
     st.header("Z2 - VLP Inputs")
-    # FIX v7.4.4: T_res from GW['T_F'] first, Gradient fallback only. Same as Z1.
     T_res_default = float(GW.get("T_F", 80.0 + Depth * 0.015))
     T_res = st.number_input("T_res (F)", value=float(T_res_default), step=5.0, key="z2_Tres", help="From Global Well T_F. Gradient is fallback only.")
     gas_gravity = st.number_input("Gas Gravity", value=float(GW.get("gas_gravity", 0.75)), step=0.01, key="z2_gg")
@@ -88,10 +88,6 @@ with st.sidebar:
     st.caption("By Arzaq Altairy")
 
 # --- VLP - FIXED v7.4.4: Homogeneous Mixture WITH Free Gas ---
-# Old bug: rho_mix = oil+water only, gas ignored -> Hydrostatic +750 psi too high -> Q_nodal 364 vs Test 1200
-# New: V_g = Qo*(GOR-Rs)*Bg, rho_mix = (V_o*rho_o + V_w*rho_w + V_g*rho_g) / V_total
-# Bg = 0.00504*Z*T_R/P (ft3/scf), rho_g = 2.684*gamma_g*P/(Z*T_R) (lb/ft3) - Standing / McCain
-# No Factor, No Tuning, No Cap. Physics only.
 def vlp_pwf(Q, Pwh, Depth, T_res, API, gas_gravity, GOR, WC, tubing_id):
     if Q < 0:
         Q = 0.0
@@ -113,18 +109,13 @@ def vlp_pwf(Q, Pwh, Depth, T_res, API, gas_gravity, GOR, WC, tubing_id):
         Rs = pvt["Rs"]
         Qo = Q * (1 - fw)
         Qw = Q * fw
-        # Volumes at condition - RB/d
         V_o = Qo * Bo
         V_w = Qw * 1.0
-        # Free gas - only gas above Rs is free in tubing
         GOR_free = max(GOR - Rs, 0.0)
         T_R = T_i + 460.0
-        # Bg ft3/scf
         Bg = 0.00504 * max(Zf, 0.1) * T_R / max(P, 50.0)
-        # V_g RB/d: Qo (STB/d) * GOR_free (scf/STB) * Bg (ft3/scf) / 5.615 (ft3/RB)
         V_g = Qo * GOR_free * Bg / 5.615 if Qo > 0 else 0.0
         V_total = V_o + V_w + V_g
-        # Densities lb/ft3
         rho_o = gamma_o * 62.4 / max(Bo, 1.0)
         rho_w = 62.4
         rho_g = 2.684 * gas_gravity * max(P, 50.0) / (max(Zf, 0.1) * T_R)
@@ -132,7 +123,6 @@ def vlp_pwf(Q, Pwh, Depth, T_res, API, gas_gravity, GOR, WC, tubing_id):
             rho_mix = (V_o * rho_o + V_w * rho_w + V_g * rho_g) / V_total
         else:
             rho_mix = (1 - fw) * rho_o + fw * rho_w
-        # Velocity with TOTAL volume including gas - ft/s
         q_total_ft3s = V_total * 5.615 / 86400.0
         v_mix = q_total_ft3s / max(area_ft2, 1e-6)
         mu_mix_cps = max(mu_o * (1 - fw) + 1.0 * fw, 0.2)
@@ -150,7 +140,7 @@ def vlp_pwf(Q, Pwh, Depth, T_res, API, gas_gravity, GOR, WC, tubing_id):
             break
     return float(P)
 
-# --- Nodal Solve: Vogel(Pwf) = VLP(Q) ---
+# --- Nodal Solve: Vogel(Pwf) = VLP(Q) - UNCHANGED, full grid incl. Q=0 ---
 AOF = vogel_aof(Pr, Pb, PI_used)
 Q_grid = np.linspace(0, AOF * 1.05 if AOF > 0 else 100, 100)
 P_inflow = np.array([vogel_pwf(Pr, Pb, PI_used, q) for q in Q_grid])
@@ -183,7 +173,6 @@ c2.metric("AOF", f"{AOF:,.0f} bpd")
 c3.metric("Q Nodal (Operating)", f"{Q_nodal:,.0f} bpd")
 c4.metric("Pwf Nodal", f"{Pwf_nodal:.0f} psi")
 st.caption(f"Status: {tune_status} | Nodal: {nodal_status} | VLP: 50 seg, Core PVT + Free Gas, No cap | Q_test={Q_test:.0f} @ Pwf_test={Pwf_test:.0f} | Tubing {tubing_id:.3f} in | Pwh {pwh_input:.0f} psi")
-# Validation: Nodal must be close to Test if THP at test = THP now. If far, warn, do NOT hide.
 if Q_test > 0 and Q_nodal > 0:
     _dev = abs(Q_nodal - Q_test) / max(Q_test, 1) * 100
     if _dev > 25:
@@ -193,9 +182,14 @@ if "NO FLOW" in nodal_status:
 elif "SOLVED" not in nodal_status:
     st.warning(nodal_status)
 
+# --- 5. CHART - FIX v7.4.5: Plot from Q>0 only, Q=0 Static excluded from display only ---
+# Calculation above still uses full Q_grid. These are display arrays only.
+Q_plot = Q_grid[1:]
+P_inflow_plot = P_inflow[1:]
+P_vlp_plot = P_vlp[1:]
 fig = go.Figure()
-fig.add_trace(go.Scatter(x=Q_grid, y=P_inflow, mode="lines", name="IPR (Vogel)", line=dict(color="#1E3A8A", width=3)))
-fig.add_trace(go.Scatter(x=Q_grid, y=P_vlp, mode="lines", name=f"VLP (Pwh={pwh_input:.0f})", line=dict(color="#EF4444", width=3)))
+fig.add_trace(go.Scatter(x=Q_plot, y=P_inflow_plot, mode="lines", name="IPR (Vogel)", line=dict(color="#1E3A8A", width=3)))
+fig.add_trace(go.Scatter(x=Q_plot, y=P_vlp_plot, mode="lines", name=f"VLP (Pwh={pwh_input:.0f})", line=dict(color="#EF4444", width=3)))
 if Q_nodal > 0:
     fig.add_trace(go.Scatter(x=[Q_nodal], y=[Pwf_nodal], mode="markers", name=f"Operating {Q_nodal:.0f} @ {Pwf_nodal:.0f}", marker=dict(color="#10B981", size=14, symbol="star")))
 if Q_test > 0:
@@ -207,7 +201,7 @@ st.plotly_chart(fig, use_container_width=True)
 
 df = pd.DataFrame({"Q (bpd)": np.round(Q_grid, 0), "P_Inflow Vogel (psi)": np.round(P_inflow, 0), "P_VLP (psi)": np.round(P_vlp, 0)})
 st.dataframe(df.iloc[::5], use_container_width=True, hide_index=True)
-st.caption("Method: IPR = Vogel from Core | VLP = Hydrostatic + Friction, 50 seg, PVT from core_physics.pvt_at() + Free Gas Homogeneous | Operating = Intersection | No Factor tuning in Z2 | Core: core_physics.py v7")
+st.caption("Method: IPR = Vogel from Core | VLP = Hydrostatic + Friction, 50 seg, PVT from core_physics.pvt_at() + Free Gas Homogeneous | Operating = Intersection | No Factor tuning in Z2 | Core: core_physics.py v7 | Chart: Q=0 Static point excluded from display only")
 
 results = {
     "PI_from_Z1_bpd_psi": f"{PI_used:.3f}",
@@ -222,5 +216,7 @@ results = {
     "T_res_F": f"{T_res:.0f}",
     "Model": model_name,
 }
-download_report(active, "Z2_Nodal", GW, results, df)
+# FIX v7.4.5: Report chart also without Q=0 Static row, so HTML report has no vertical jump either.
+df_report = df.iloc[1:].reset_index(drop=True)
+download_report(active, "Z2_Nodal", GW, results, df_report)
 st.caption("© 2026 Eng. Arzaq Al-Tairy | Z2 v7 | Z-PETROL v7")
