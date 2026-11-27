@@ -1,11 +1,13 @@
-# pages/05_ZWellMind_DCA.py - WellMind v7 | Z-PETROL v7
+# pages/05_ZWellMind_DCA.py - WellMind v8 FINAL - LOCKED | Z-PETROL v8
 # RULES:
 # 1. PI from Z1 Chain (float). Pwf from ZPro Chain (float). No dicts.
 # 2. Expected Rate = Vogel ONLY. Locked, NOT editable.
 # 3. THP / GOR from GW, NOT 0 default.
 # 4. Chan Piecewise - Two-Line Fit, Breakthrough Day, NO average slope.
 # 5. Shut-off: WC_new = kh-weighted, Calculated NOT Assumed. No PLT = No Calculation.
-# 6. Professional Layout: Header + Audit + KPI + Tabs + Report
+# 6. Professional Layout: Header + Audit + KPI Cards (ZPro-Style) + Tabs + Report
+# 7. v8 FIX: KPI = ZPro-Style cards, NOT st.metric(). Section headers = ZESP style.
+#    Calculations UNCHANGED from v7. Chain UNCHANGED.
 import streamlit as st
 import pandas as pd
 import numpy as np
@@ -17,7 +19,7 @@ from core_physics import vogel_q, vogel_pwf
 from utils import check_password, sidebar_global_well, get_chain_pi, download_report
 from scipy.optimize import curve_fit
 
-st.set_page_config(page_title="Z WellMind AI | Z-PETROL v7", layout="wide", page_icon="🧠")
+st.set_page_config(page_title="Z WellMind AI | Z-PETROL v8", layout="wide", page_icon="🧠")
 if not check_password():
     st.stop()
 
@@ -25,7 +27,6 @@ active, GW, mode_chain = sidebar_global_well()
 Pr = float(GW.get("Pr", 3200)); Pb = float(GW.get("Pb", 2500))
 field = str(GW.get("field", "Alif"))
 
-# --- Chain - FIXED: Floats, NOT dicts ---
 chain_pi = get_chain_pi()
 if chain_pi is not None and chain_pi > 0:
     PI_used = float(chain_pi)
@@ -38,17 +39,24 @@ Pwf_global = float(Pwf_global_raw) if Pwf_global_raw is not None else float(GW.g
 THP_GW = float(GW.get("THP", 150) or 150)
 GOR_GW = float(GW.get("GOR", 800) or 800)
 
+# --- ZPro-Style helpers - same as ZESP v8 ---
+def _kpi(label, value, sub):
+    return f"<div style='background:white; border:1px solid #E2E8F0; border-radius:12px; padding:14px 16px; margin-bottom:10px; box-shadow:0 1px 3px rgba(15,23,42,0.06);'><div style='font-size:11px; letter-spacing:1px; color:#1E3A8A; font-weight:700; text-transform:uppercase;'>{label}</div><div style='font-size:28px; font-weight:800; color:#0F172A; margin:6px 0 2px 0; line-height:1.1;'>{value}</div><div style='font-size:12px; color:#64748B;'>{sub}</div></div>"
+
+def _section(title):
+    st.markdown(f"<div style='background:#1E3A8A; color:white; font-size:13px; font-weight:800; padding:8px 12px; border-radius:8px; margin:16px 0 10px 0;'>{title}</div>", unsafe_allow_html=True)
+
 # --- 1. HEADER ---
 st.markdown(f"""
 <div style="background: linear-gradient(135deg,#0F172A,#1E3A8A); padding:22px; border-radius:12px; color:white;">
   <div style="display:flex; justify-content:space-between; align-items:center;">
     <div>
-      <h1 style="margin:0; font-size:28px;">Z WellMind AI - V7</h1>
+      <h1 style="margin:0; font-size:28px;">Z WellMind AI - V8</h1>
       <p style="margin:6px 0 0 0; opacity:0.85; font-size:14px;">Diagnoses Underperformance | Arps | Chan Piecewise | Layer Allocation (kh) | SPE-PRMS | Well: {active} | Field: {field}</p>
       <p style="margin:4px 0 0 0; font-size:13px; opacity:0.9;">PI from Z1: {PI_used:.3f} ({PI_source}) | Pwf from ZPro: {Pwf_global:.0f} psi | Expected by Vogel</p>
     </div>
     <div style="text-align:right; font-size:13px; opacity:0.9;">
-      <div>Z-PETROL v7</div>
+      <div>Z-PETROL v8</div>
       <div>Eng. Arzaq Al-Tairy</div>
     </div>
   </div>
@@ -58,7 +66,7 @@ st.markdown(f"""
 # --- 2. AUDIT BAR ---
 st.markdown(f"""
 <div style="background:#F1F5F9; padding:10px 14px; border-radius:8px; border-left:4px solid #1E3A8A; font-size:13px; margin:12px 0;">
-  <b>Source:</b> {mode_chain} &nbsp;|&nbsp; <b>PI Source:</b> {PI_source} &nbsp;|&nbsp; <b>Pwf Source:</b> ZPro Chain &nbsp;|&nbsp; <b>Expected:</b> Vogel ONLY, NOT Darcy, NOT Editable &nbsp;|&nbsp; <b>Version:</b> v7.0.0
+  <b>Source:</b> {mode_chain} &nbsp;|&nbsp; <b>PI Source:</b> {PI_source} &nbsp;|&nbsp; <b>Pwf Source:</b> ZPro Chain &nbsp;|&nbsp; <b>Expected:</b> Vogel ONLY, NOT Darcy, NOT Editable &nbsp;|&nbsp; <b>Version:</b> v8.0.0
 </div>
 """, unsafe_allow_html=True)
 
@@ -73,7 +81,7 @@ with st.sidebar:
     expected_auto = float(vogel_q(Pr, Pb, PI_used, pwf_input))
     st.caption(f"Vogel Expected: {expected_auto:.0f} bpd @ Pwf {pwf_input:.0f} psi")
     expected_rate = float(expected_auto)
-    st.metric("Expected Rate (Vogel, Locked)", f"{expected_rate:.0f} bpd")
+    st.markdown(_kpi("Expected Rate (Vogel, Locked)", f"{expected_rate:.0f}", "bpd - Vogel ONLY"), unsafe_allow_html=True)
     st.markdown("---")
     st.header("Optional - Faults")
     gor_input = st.number_input("GOR (scf/STB)", value=int(GOR_GW), step=100, key="wm_gor")
@@ -119,7 +127,6 @@ if uploaded_file is None:
 if not st.session_state.get("run_dca", False):
     st.caption("CSV ready. Press Run Analysis."); st.stop()
 
-# --- Load & Fit ---
 df = pd.read_csv(uploaded_file); df.columns = [c.strip() for c in df.columns]
 col_map = {}
 for c in df.columns:
@@ -188,7 +195,6 @@ if resid_std==0 or np.isnan(resid_std): resid_std = np.std(q)*0.05+1
 threshold = max(2*resid_std, 0.02*np.mean(q))
 has_water = np.max(wc) >= 0.5
 
-# --- CHAN PIECEWISE - TWO-LINE FIT, NO AVERAGE ---
 if has_water:
     wor = np.where(wc<99.9, wc/np.maximum(100-wc,0.1), 999)
     wor_log = np.log(np.maximum(wor,0.001))
@@ -302,7 +308,6 @@ drawdown=max(Pr-pwf_input,1)
 wc_early=np.mean(wc[:max(3,len(wc)//3)]); wc_late=np.mean(wc[-max(3,len(wc)//3):]); wc_rise=wc_late-wc_early
 q_early=np.mean(q[:max(3,len(q)//3)]); q_late=np.mean(q[-max(3,len(q)//3):]); q_drop=(q_late-q_early)/q_early*100 if q_early>0 else 0
 
-# --- LAYER ALLOCATION - WC_new CALCULATED, NOT ASSUMED ---
 q_total_now = float(q[-1])
 wc_now_frac = float(wc[-1]/100.0)
 q_liq_now = q_total_now / max(1-wc_now_frac, 0.05) if wc_now_frac < 0.99 else q_total_now * 5
@@ -367,13 +372,18 @@ elif gap_pct>30 or future_wc[-1]>80 or daily_profit_now<0: rec_code,color,tc,rec
 elif gap_pct>15 or future_wc[-1]>60: rec_code,color,tc,rec="WARNING","#FEF3C7","#92400E",top["Fault"]
 else: rec_code,color,tc,rec="STABLE","#D1FAE5","#065F46","Stable. Monitor weekly."
 
-# --- 3. KPI ---
+# --- 3. KPI - ZPro-Style Cards ---
+_section("WELLMIND - DIAGNOSIS RESULTS")
 c1,c2,c3,c4 = st.columns(4)
-c1.metric("Actual Now", f"{q[-1]:.0f} bpd")
-c2.metric("Expected (Vogel)", f"{expected_rate:.0f} bpd")
-c3.metric("Gap", f"{gap:.0f} bpd ({gap_pct:.0f}%)")
-c4.metric("Top Fault", f"{top['Fault']} ({top['Confidence']:.0f}%)")
-st.subheader("1. Manager Decision")
+with c1:
+    st.markdown(_kpi("Actual Now", f"{q[-1]:.0f}", "bpd - Last Test"), unsafe_allow_html=True)
+with c2:
+    st.markdown(_kpi("Expected (Vogel)", f"{expected_rate:.0f}", "bpd - Vogel ONLY"), unsafe_allow_html=True)
+with c3:
+    st.markdown(_kpi("Gap", f"{gap:.0f}", f"bpd ({gap_pct:.0f}%) - Underperformance"), unsafe_allow_html=True)
+with c4:
+    st.markdown(_kpi("Top Fault", f"{top['Fault']}", f"{top['Confidence']:.0f}% Confidence"), unsafe_allow_html=True)
+_section("1. MANAGER DECISION")
 st.markdown(f'<div style="background:{color}; color:{tc}; padding:16px; border-radius:10px;"><div style="font-size:20px; font-weight:700;">{rec_code} - {rec}</div><div style="margin-top:6px;">Gap: {gap:.0f} bpd ({gap_pct:.0f}%) - Vogel Expected</div></div>', unsafe_allow_html=True)
 st.markdown(f"- **Now:** {q[-1]:.0f} bpd")
 st.markdown(f"- **Expected (Vogel):** {expected_rate:.0f} bpd")
@@ -391,7 +401,7 @@ with st.expander("Details"):
 st.markdown("---")
 tab1, tab2, tab3, tab4 = st.tabs(["Forecast", "Fault Library", "Diagnostics", "Shut-off Screening (Chan + kh)"])
 with tab1:
-    st.subheader("2. Engineer - Forecast")
+    _section("2. ENGINEER - FORECAST")
     fig=go.Figure()
     fig.add_trace(go.Scatter(x=future_dates+future_dates[::-1], y=list(p10)+list(p90[::-1]), fill="toself", fillcolor="rgba(239,68,68,0.12)", line=dict(color="rgba(255,255,255,0)"), name="P10-P90", hoverinfo="skip"))
     fig.add_trace(go.Scatter(x=df["Date"], y=q, mode="lines+markers", name="History", line=dict(color="#1E3A8A", width=2.5), marker=dict(size=5)))
@@ -415,7 +425,7 @@ with tab1:
     st.markdown(f"- **NPV:** ${npv_fc:,.0f}")
     st.markdown(f"- **Life:** {life_text}")
 with tab2:
-    st.subheader("3. Fault Library")
+    _section("3. FAULT LIBRARY")
     for f in faults_sorted:
         is_top=(f["Fault"]==top["Fault"])
         st.markdown(f"**{f['Fault']} - {f['Confidence']:.0f}% - {f['Category']}**" + (" - TOP" if is_top else ""))
@@ -428,7 +438,7 @@ with tab2:
             st.markdown("- Monitor only. Do Top first.")
         st.markdown("---")
 with tab3:
-    st.subheader("Diagnostics - Chan V7 Piecewise")
+    _section("DIAGNOSTICS - CHAN V8 PIECEWISE")
     st.markdown(f"- Anomalies: {len(anomalies)} / {len(df)} | Threshold: {threshold:.0f} bpd")
     if len(anomalies)>0:
         ad=anomalies[["Date","Oil_Rate_bpd","WaterCut_%","Residual"]].copy(); ad["Date"]=pd.to_datetime(ad["Date"]).dt.strftime("%Y-%m-%d")
@@ -439,7 +449,7 @@ with tab3:
         st.markdown(f"- **Slope Before Breakthrough:** {slope_before:.2f} (Flat = Stable)")
         st.markdown(f"- **Slope After Breakthrough:** {slope_after:.2f} (Steep = Breakthrough)")
         st.markdown(f"- **WOR' early:** {wor_prime_early:.2f} | **WOR' late:** {wor_prime_late:.2f} | Ratio: {wor_prime_late/max(wor_prime_early,0.01):.1f}x")
-        st.caption("V7: Two-Line Fit. We do NOT average. We find the Break point that minimizes error. This is OFM/Kappa method.")
+        st.caption("V8: Two-Line Fit. We do NOT average. We find the Break point that minimizes error. This is OFM/Kappa method.")
         figc=go.Figure()
         figc.add_trace(go.Scatter(x=t_log, y=np.log(np.maximum(wor,0.001)), mode="lines+markers", name="Chan: log WOR vs log t", line=dict(color="#1E3A8A", width=2.5)))
         figc.add_trace(go.Scatter(x=t_log[:best_idx], y=slope_before*t_log[:best_idx]+best_inter_b, mode="lines", name=f"Before: slope {slope_before:.2f}", line=dict(color="#10B981", width=2, dash="dash")))
@@ -448,7 +458,7 @@ with tab3:
         figc.update_layout(title="Chan Diagnostic Plot - Piecewise (Two Lines)", xaxis_title="log(t) [days]", yaxis_title="log(WOR)", height=380, template="plotly_white")
         st.plotly_chart(figc, use_container_width=True)
 with tab4:
-    st.subheader("4. Shut-off Screening - Bailey et al. + Layer Allocation (kh)")
+    _section("4. SHUT-OFF SCREENING - BAILEY + KH")
     st.caption("Method: q_layer = q_liq * (kh_layer / sum kh). WC_new is CALCULATED, not assumed. No PLT = No Calculation.")
     st.markdown(f"**Status:** {shutoff_status}")
     st.markdown(f"- **Chan:** {chan_diag}")
@@ -475,7 +485,6 @@ with tab4:
         st.markdown("- **Do NOT use** the illustrative WC for ZESP design. Use only after PLT.")
     st.caption("Ref: Chan (1995) Water Control Diagnostic, Bailey et al. Water Control, SPE. Fractional Flow: fw = 1 / (1 + (ko/kw)*(mu_w/mu_o)) - implied in PLT WC_layer.")
 
-# --- REPORT + DOWNLOAD - For every page ---
 results_wm = {
     "PI_from_Z1": f"{PI_used:.3f}",
     "PI_Source": PI_source,
@@ -498,5 +507,5 @@ results_wm = {
 }
 df_wm = pd.DataFrame({"Date": df["Date"], "Oil_Rate_bpd": q, "Arps_Fit_bpd": q_fit, "WaterCut_pct": wc})
 download_report(active, "WellMind_DCA", GW, results_wm, df_wm)
-st.caption("Method: Arps + Dmin 5% + SEC 5yr + Chan Piecewise (WOR + WOR' + Breakthrough) + Layer Allocation kh + SPE-PRMS | Expected by Vogel from Core | Monte Carlo qi/Di/b | Core: core_physics.py v7")
-st.caption("© 2026 Eng. Arzaq Al-Tairy | WellMind v7 | Z-PETROL v7")
+st.caption("Method: Arps + Dmin 5% + SEC 5yr + Chan Piecewise (WOR + WOR' + Breakthrough) + Layer Allocation kh + SPE-PRMS | Expected by Vogel from Core | Monte Carlo qi/Di/b | Core: core_physics.py v8.1")
+st.caption("© 2026 Eng. Arzaq Al-Tairy | WellMind v8 | Z-PETROL v8")
