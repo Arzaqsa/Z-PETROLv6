@@ -2,6 +2,7 @@
 # FIX v7.4: download_report = Professional A4 Report like Z1 v3.1 screenshot - 1 page, print-ready
 # FIX v7.4.2: Removed Value:Hugin, Test label below point, Skin note auto
 # FIX v7.4.3: Operating Point ONLY in ZPro/Nodal - No session_state read in Z1/Z2/ZESP/WellMind/FieldSense
+# FIX v7.4.4: PDF = Live Screen. results_dict (Chain, 1.20) overrides GW (stale, 1.12). Chart hides Q=0.
 import streamlit as st
 import pandas as pd
 
@@ -212,11 +213,59 @@ def sidebar_global_well():
         st.caption(f"Pr {GW['Pr']:.0f} | Q_test {GW['Q_test']:.0f} | PI {GW['PI']:.2f} | Pb {GW['Pb']:.0f}")
     return active, GW, mode_chain
 
-# --- PROFESSIONAL A4 REPORT - FIXED v7.4.3 - Only download_report changed ---
-# FIXES: Correct Units, Clean Labels, Prosper Y-axis, X-max=AOF, No Hugin, Test label below, Skin note, OP only in ZPro
+# --- PROFESSIONAL A4 REPORT - FIXED v7.4.4 - PDF = Live Screen ---
+# FIX v7.4.4: results_dict (Chain, live) is source of truth. GW is stale initial input.
+# Old bug: Input table + Chart read GW['PI']=1.12, Results read results=1.20 -> PDF showed both.
+# New: GW_eff = GW overridden by results_dict. One PI everywhere. Chart hides Q=0.
 def download_report(well_name, page_name, GW, results_dict, df_curve):
     from datetime import datetime
     import html as _html
+    # --- FIX v7.4.4 START: Build GW_eff from live results ---
+    GW_eff = dict(GW) if isinstance(GW, dict) else {}
+    def _find_result(*names):
+        for k, v in (results_dict or {}).items():
+            kl = str(k).lower().replace(" ", "").replace("_", "").replace("-", "")
+            for n in names:
+                if kl == n or kl.startswith(n):
+                    try:
+                        return float(v)
+                    except Exception:
+                        return v
+        return None
+    _pi = _find_result("pifromz1", "piused", "pituned", "pi")
+    if _pi is not None:
+        try:
+            GW_eff["PI"] = float(_pi)
+        except Exception:
+            pass
+    _tres = _find_result("tresf", "tres")
+    if _tres is not None:
+        try:
+            GW_eff["T_F"] = float(_tres)
+        except Exception:
+            pass
+    _skin = _find_result("skintuned", "skin")
+    if _skin is not None:
+        try:
+            GW_eff["S"] = float(_skin)
+        except Exception:
+            pass
+    # From now on, use GW_eff as GW
+    GW = GW_eff
+    # --- FIX v7.4.4: Chart hides Q=0 Static point, SAME as Z2/ZPro v7.4.5 ---
+    try:
+        df_curve = pd.DataFrame(df_curve).copy()
+        q_col = None
+        for c in df_curve.columns:
+            cl = str(c).lower()
+            if ("q" in cl) and ("test" not in cl) and ("pwf" not in cl):
+                q_col = c
+                break
+        if q_col is not None:
+            df_curve = df_curve[df_curve[q_col].astype(float) > 0].reset_index(drop=True)
+    except Exception:
+        pass
+    # --- FIX v7.4.4 END ---
     def _lookup(key):
         raw = str(key).strip()
         k = raw.lower().replace(" ", "").replace("_", "").replace("-", "")
@@ -349,15 +398,14 @@ def download_report(well_name, page_name, GW, results_dict, df_curve):
             series = []
             for y_col in y_cols:
                 series.append((str(y_col), df_curve[x_col].astype(float).tolist(), df_curve[y_col].astype(float).tolist()))
-            # FIX v7.4.3: Operating Point ONLY in ZPro/Nodal. Do NOT read session_state in other pages.
-            # Old bug: Z1 read chain_Q_nodal left over from ZPro and showed ghost point Q=797, Pwf=2881 off-curve.
             op = None
             _pn = str(page_name).lower()
             _is_nodal = ("zpro" in _pn) or ("nodal" in _pn)
             if _is_nodal:
                 try:
-                    q_op = st.session_state.get("chain_Q_nodal") or results_dict.get("Q_nodal") or results_dict.get("Q_operating") or results_dict.get("Operating_Q") or results_dict.get("Q_op")
-                    p_op = st.session_state.get("chain_Pwf_nodal") or results_dict.get("Pwf_nodal") or results_dict.get("Pwf_operating") or results_dict.get("Operating_Pwf") or results_dict.get("Pwf_op")
+                    # FIX v7.4.4: results_dict first (live), session_state second (may be stale)
+                    q_op = results_dict.get("Q_nodal") or results_dict.get("Q_Nodal_bpd") or results_dict.get("Q_operating") or results_dict.get("Operating_Q") or results_dict.get("Q_op") or st.session_state.get("chain_Q_nodal")
+                    p_op = results_dict.get("Pwf_nodal") or results_dict.get("Pwf_Nodal_psi") or results_dict.get("Pwf_operating") or results_dict.get("Operating_Pwf") or results_dict.get("Pwf_op") or st.session_state.get("chain_Pwf_nodal")
                     if q_op is not None and p_op is not None:
                         op = (float(q_op), float(p_op))
                 except Exception:
