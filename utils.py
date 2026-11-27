@@ -1,14 +1,8 @@
-# utils.py - Z-PETROL v7 | Sidebar + Auth + Global Well + Chain
-# Rules:
-# 1. English Only - No Arabic in code
-# 2. Common Inputs (from Global Well) + App-Specific Inputs (in each page)
-# 3. Chain: Z1 tuned PI -> Z2 -> ZPro -> ZESP, stored in session_state
-# 4. Password never shown in UI
-# 5. No Hard Clip - number_input has NO min/max. Validation via core_physics.validate_well_inputs()
+# utils.py - Z-PETROL v7 | Sidebar + Auth + Global Well + Chain - FIXED v7.2
+# FIX: Removed st.session_state["well_mode"] = ... - it caused StreamlitWidgetAlreadyInstantiated
 import streamlit as st
 import pandas as pd
 
-# --- Default Password - Change in Streamlit Secrets for production ---
 DEFAULT_PASSWORD = "zpetrol2026"
 
 def _get_password():
@@ -18,14 +12,10 @@ def _get_password():
         return DEFAULT_PASSWORD
 
 def check_password():
-    # FIXED: One key only. Old code used "auth" in utils and "password_correct" in app.py
-    # Now both are set together, so login works once, not twice.
     if st.session_state.get("auth", False) or st.session_state.get("password_correct", False):
         st.session_state["auth"] = True
         st.session_state["password_correct"] = True
         return True
-
-    # FIXED: Hide Streamlit chrome on login - this is what made it look unprofessional
     st.markdown("""
     <style>
         header[data-testid="stHeader"] { display: none !important; }
@@ -40,8 +30,6 @@ def check_password():
         .stButton button { border-radius: 10px !important; font-weight: 700 !important; font-size: 16px !important; padding: 12px !important; }
     </style>
     """, unsafe_allow_html=True)
-
-    # FIXED: Login card - SAME Gradient as Hero inside, NOT white page
     st.markdown("""
     <div style="background: linear-gradient(135deg,#0F172A 0%,#1E3A8A 55%,#2563EB 100%); padding:28px 24px 22px 24px; border-radius:16px 16px 0 0; color:white; text-align:center; box-shadow: 0 12px 32px rgba(15,23,42,0.30); margin-top: 18px;">
       <div style="font-size:12px; letter-spacing:2.5px; opacity:0.75; font-weight:700;">MINISTRY OF OIL & MINERALS • YEMEN</div>
@@ -51,13 +39,11 @@ def check_password():
       <div style="margin-top:14px; display:inline-block; background:rgba(255,255,255,0.14); padding:5px 12px; border-radius:20px; font-size:12.5px;">● Secure Access • Eng. Arzaq Al-Tairy</div>
     </div>
     """, unsafe_allow_html=True)
-
     st.markdown("""
     <div style="background:white; border:1.5px solid #E2E8F0; border-top:none; border-radius:0 0 16px 16px; padding:20px 20px 16px 20px; box-shadow: 0 8px 24px rgba(15,23,42,0.08);">
       <div style="font-size:16px; font-weight:700; color:#0F172A; margin-bottom:2px;">Welcome back</div>
       <div style="font-size:13.5px; color:#64748B; margin-bottom:14px;">Enter your password to continue to your wells.</div>
     """, unsafe_allow_html=True)
-
     pw = st.text_input("Password", type="password", key="login_pw", placeholder="Enter password", label_visibility="collapsed")
     c1, c2 = st.columns([1, 1])
     with c1:
@@ -71,7 +57,6 @@ def check_password():
       Z1 → Z2 → ZPro → ZESP → WellMind → FieldSense
     </div>
     """, unsafe_allow_html=True)
-
     if login:
         if pw == _get_password():
             st.session_state["auth"] = True
@@ -82,11 +67,9 @@ def check_password():
             return False
     return False
 
-# Alias for new name - so app.py can call either one
 def check_password_styled():
     return check_password()
 
-# --- Chain helpers - Single Source for PI ---
 def get_chain_pi():
     return st.session_state.get("chain_PI", None)
 
@@ -106,7 +89,6 @@ def clear_chain():
         if k in st.session_state:
             del st.session_state[k]
 
-# --- Template for Excel Upload ---
 def get_template_df():
     return pd.DataFrame([{
         "Well": "W-01", "Field": "Alif",
@@ -123,7 +105,6 @@ def sidebar_global_well():
     except Exception:
         validate_well_inputs = None
         get_model_recommendation = None
-
     with st.sidebar:
         st.markdown("### Z-PETROL v7")
         st.caption("Global Well Library")
@@ -135,17 +116,13 @@ def sidebar_global_well():
             help="Global: One well feeds all apps. Single: Each app has its own inputs."
         )
         st.markdown("---")
-
         if mode_chain.startswith("Single"):
             st.info("Single Mode: Each page uses its own inputs. Global Well is ignored.")
-            st.session_state["well_mode"] = "Single"
             GW = {"field": "Alif", "Pr": 3200.0, "Pb": 2500.0, "Q_test": 1200.0, "Pwf": 2100.0,
                   "GOR": 800.0, "API": 35.0, "WC": 20.0, "Depth": 8000.0, "kh": 1500.0,
                   "PI": 2.5, "PI_manual": 2.5, "S": 5.0, "Bo": 1.25, "mu_o": 1.2, "re_rw": 2000.0, "T_F": 180.0,
                   "gas_gravity": 0.75, "Tubing_ID": 2.875, "THP": 150.0}
             return "W-01 (Single)", GW, "Single"
-
-        st.session_state["well_mode"] = "Global"
         st.markdown("**1. Upload Well Library (Optional)**")
         uploaded = st.file_uploader("Upload Excel / CSV", type=["xlsx", "csv"], key="lib_upload")
         df_lib = None
@@ -159,18 +136,14 @@ def sidebar_global_well():
                 st.success(f"Loaded {len(df_lib)} well(s)")
             except Exception as e:
                 st.error(f"Excel Error: {e}")
-
         tmpl = get_template_df()
         st.download_button("Download Excel Template", data=tmpl.to_csv(index=False).encode("utf-8"),
                            file_name="ZPETROL_Well_Template.csv", mime="text/csv", use_container_width=True)
-
         st.markdown("---")
         st.markdown("**2. Manual Input - Common Well Data**")
         st.caption("Common inputs only. App-specific inputs stay in each page. No hard limits - warnings only.")
-
         well_manual = st.text_input("Well Name", value="W-01", key="man_well")
         field_manual = st.text_input("Field", value="Alif", key="man_field")
-
         c1, c2 = st.columns(2)
         Pr_m = c1.number_input("Pr (psi)", value=3200.0, step=50.0, key="man_Pr", help="Reservoir pressure. Typical 500-15000 psi. No hard limit.")
         Pb_m = c2.number_input("Pb (psi)", value=2500.0, step=50.0, key="man_Pb", help="Bubble point pressure. Typical 100-6000 psi.")
@@ -183,7 +156,6 @@ def sidebar_global_well():
         c1, c2 = st.columns(2)
         WC_m = c1.number_input("WC (%)", value=20.0, step=5.0, key="man_WC", help="0 to 100 %. Old limit 99 was wrong.")
         Depth_m = c2.number_input("Depth (ft)", value=8000.0, step=100.0, key="man_Depth", help="Typical 1000-25000 ft.")
-
         with st.expander("PVT & Reservoir - Advanced"):
             c1, c2 = st.columns(2)
             kh_m = c1.number_input("kh (md-ft)", value=1500.0, step=100.0, key="man_kh", help="Typical 10-50000 md-ft.")
@@ -196,10 +168,8 @@ def sidebar_global_well():
             T_m = c2.number_input("T (F)", value=180.0, step=5.0, key="man_T", help="Reservoir temperature. Typical 60-400 F.")
             gas_grav_m = st.number_input("Gas Gravity", value=0.75, step=0.01, key="man_gas_grav", help="Typical 0.5-1.2.")
             PI_manual_m = st.number_input("PI Initial (bpd/psi) - Overridden by Z1 Tuning", value=2.5, step=0.1, key="man_PI", help="Initial guess only. Z1 Tuning overrides it.")
-
         use_manual = st.checkbox("Use Manual Input", value=True, key="use_manual")
         st.markdown("---")
-
         if validate_well_inputs is not None:
             for level, msg in validate_well_inputs(Pr_m, Pb_m, Qtest_m, Pwf_m, GOR_m, API_m, WC_m, Depth_m):
                 if level == "ERROR":
@@ -208,7 +178,6 @@ def sidebar_global_well():
                     st.warning(msg)
         if get_model_recommendation is not None:
             st.info(f"Model: {get_model_recommendation(Pr_m, Pb_m)}")
-
         chain_pi = get_chain_pi()
         if chain_pi is not None:
             st.success(f"Chain PI (from {st.session_state.get('chain_PI_source','Z1')}): {chain_pi:.3f} bpd/psi")
@@ -220,7 +189,6 @@ def sidebar_global_well():
         else:
             effective_PI = float(PI_manual_m)
             st.caption(f"PI (Manual, no tuning yet): {effective_PI:.3f}")
-
         if df_lib is not None and len(df_lib) > 0 and not use_manual:
             well_col = None
             for c in df_lib.columns:
@@ -281,14 +249,10 @@ def sidebar_global_well():
                 "Tubing_ID": 2.875, "THP": 150.0,
             }
             mode_chain = "Global-Manual"
-
         st.success(f"Active: {active} | {mode_chain}")
         st.caption(f"Pr {GW['Pr']:.0f} | Q_test {GW['Q_test']:.0f} | PI {GW['PI']:.2f} | Pb {GW['Pb']:.0f}")
-
     return active, GW, mode_chain
 
-# --- FIXED: download_report was indented inside sidebar_global_well, after return ---
-# It never ran. Now it is top-level, so all pages can call it.
 def download_report(well_name, page_name, GW, results_dict, df_curve):
     from datetime import datetime
     lines = []
