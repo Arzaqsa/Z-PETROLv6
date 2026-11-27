@@ -1,11 +1,13 @@
-# utils.py - Z-PETROL v8.0 FINAL - LOCKED | Sidebar + Auth + Global Well + Chain
+# utils.py - Z-PETROL v8.1 FINAL - LOCKED | Sidebar + Auth + Global Well + Chain
 # CLEAN RULES:
 # 1. No reports.py. Single report = download_report() here.
 # 2. Input table = TRUE inputs only. No Bo / mu / PI in Input.
 # 3. download_report() = Display only. It NEVER calculates PI. It reads results_dict.
 # 4. PI priority: PI_Tuned > PI_Used > PI. Never first key starting with "pi".
 # 5. Chart = PROSPER-Style, Y inverted (0 top, Pr bottom). PVT in 1.5 section. Diagnosis in section 4.
-# 6. v8.0 FIX: Tuning_Status mapped. Chart accepts Q-first df_curve [Q, Pwf].
+# 6. v8.1 FIX: _fmt -> PI = 3 decimals, Q/AOF/Qb = 0 decimals, Skin = 2 decimals, Efficiency = 1 decimal. Live = Report.
+# 7. v8.1 FIX: Sidebar caption PI = 3 decimals (was 2 decimals).
+# 8. v8.0 FIX: Tuning_Status mapped. Chart accepts Q-first df_curve [Q, Pwf].
 import streamlit as st
 import pandas as pd
 
@@ -55,7 +57,7 @@ def check_password():
     with c1:
         login = st.button("Login →", type="primary", use_container_width=True, key="login_btn")
     with c2:
-        st.markdown('<div style="font-size:12.5px; color:#94A3B8; padding-top:10px; text-align:right;">v8.0.0 • 2026</div>', unsafe_allow_html=True)
+        st.markdown('<div style="font-size:12.5px; color:#94A3B8; padding-top:10px; text-align:right;">v8.1.0 • 2026</div>', unsafe_allow_html=True)
     st.markdown("</div>", unsafe_allow_html=True)
     st.markdown("""
     <div style="text-align:center; margin-top:16px; font-size:12.5px; color:#94A3B8; line-height:1.6;">
@@ -213,7 +215,8 @@ def sidebar_global_well():
             GW = {"field": field_manual, "Pr": float(Pr_m), "Pb": float(Pb_m), "Q_test": float(Qtest_m), "Pwf": float(Pwf_m), "GOR": float(GOR_m), "API": float(API_m), "WC": float(WC_m), "Depth": float(Depth_m), "kh": float(kh_m), "PI": float(effective_PI), "PI_manual": float(PI_manual_m), "S": float(S_m), "Bo": float(Bo_m), "mu_o": float(mu_m), "re_rw": float(re_rw_m), "T_F": float(T_m), "gas_gravity": float(gas_grav_m), "Tubing_ID": 2.875, "THP": 150.0}
             mode_chain = "Global-Manual"
         st.success(f"Active: {active} | {mode_chain}")
-        st.caption(f"Pr {GW['Pr']:.0f} | Q_test {GW['Q_test']:.0f} | PI {GW['PI']:.2f} | Pb {GW['Pb']:.0f}")
+        # v8.1: PI 3 decimals in sidebar caption (was 2 decimals)
+        st.caption(f"Pr {GW['Pr']:.0f} | Q_test {GW['Q_test']:.0f} | PI {GW['PI']:.3f} | Pb {GW['Pb']:.0f}")
     return active, GW, mode_chain
 
 def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=None):
@@ -320,6 +323,11 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
                 return f"{f:.0f}"
             if "skin" in nk:
                 return f"{f:.2f}"
+            # v8.1 FIX: PI = 3 decimals everywhere, Q/AOF/Qb = 0 decimals. Live = Report.
+            if "pi" in nk:
+                return f"{f:.3f}"
+            if nk in ("aof", "qb", "qmax", "qtest", "qo", "qoperating", "qnodal"):
+                return f"{f:,.0f}"
             if abs(f) >= 1000:
                 return f"{f:,.0f}"
             if abs(f) >= 100:
@@ -379,7 +387,6 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
             if q_col is None:
                 q_col = cols[0]
             df_curve = df_curve[df_curve[q_col].astype(float) > 0].reset_index(drop=True)
-            # v8.0: Q-first df_curve [Q, Pwf] -> x=Q, y=Pwf. Old Pwf-first also supported.
             if "q" in str(cols[0]).lower():
                 x_col, y_cols = cols[0], cols[1:]
             else:
