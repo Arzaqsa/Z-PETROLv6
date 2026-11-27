@@ -1,6 +1,7 @@
 # utils.py - Z-PETROL v7 | Sidebar + Auth + Global Well + Chain - FIXED v7.2
 # FIX v7.4: download_report = Professional A4 Report like Z1 v3.1 screenshot - 1 page, print-ready
 # FIX v7.4.2: Removed Value:Hugin, Test label below point, Skin note auto
+# FIX v7.4.3: Operating Point ONLY in ZPro/Nodal - No session_state read in Z1/Z2/ZESP/WellMind/FieldSense
 import streamlit as st
 import pandas as pd
 
@@ -211,8 +212,8 @@ def sidebar_global_well():
         st.caption(f"Pr {GW['Pr']:.0f} | Q_test {GW['Q_test']:.0f} | PI {GW['PI']:.2f} | Pb {GW['Pb']:.0f}")
     return active, GW, mode_chain
 
-# --- PROFESSIONAL A4 REPORT - FIXED v7.4.2 - Only download_report changed ---
-# FIXES: Correct Units, Clean Labels, Prosper Y-axis, X-max=AOF, No Hugin, Test label below, Skin note
+# --- PROFESSIONAL A4 REPORT - FIXED v7.4.3 - Only download_report changed ---
+# FIXES: Correct Units, Clean Labels, Prosper Y-axis, X-max=AOF, No Hugin, Test label below, Skin note, OP only in ZPro
 def download_report(well_name, page_name, GW, results_dict, df_curve):
     from datetime import datetime
     import html as _html
@@ -348,14 +349,19 @@ def download_report(well_name, page_name, GW, results_dict, df_curve):
             series = []
             for y_col in y_cols:
                 series.append((str(y_col), df_curve[x_col].astype(float).tolist(), df_curve[y_col].astype(float).tolist()))
+            # FIX v7.4.3: Operating Point ONLY in ZPro/Nodal. Do NOT read session_state in other pages.
+            # Old bug: Z1 read chain_Q_nodal left over from ZPro and showed ghost point Q=797, Pwf=2881 off-curve.
             op = None
-            try:
-                q_op = st.session_state.get("chain_Q_nodal") or results_dict.get("Q_nodal") or results_dict.get("Q_operating") or results_dict.get("Operating_Q") or results_dict.get("Q_op")
-                p_op = st.session_state.get("chain_Pwf_nodal") or results_dict.get("Pwf_nodal") or results_dict.get("Pwf_operating") or results_dict.get("Operating_Pwf") or results_dict.get("Pwf_op")
-                if q_op is not None and p_op is not None:
-                    op = (float(q_op), float(p_op))
-            except Exception:
-                op = None
+            _pn = str(page_name).lower()
+            _is_nodal = ("zpro" in _pn) or ("nodal" in _pn)
+            if _is_nodal:
+                try:
+                    q_op = st.session_state.get("chain_Q_nodal") or results_dict.get("Q_nodal") or results_dict.get("Q_operating") or results_dict.get("Operating_Q") or results_dict.get("Q_op")
+                    p_op = st.session_state.get("chain_Pwf_nodal") or results_dict.get("Pwf_nodal") or results_dict.get("Pwf_operating") or results_dict.get("Operating_Pwf") or results_dict.get("Pwf_op")
+                    if q_op is not None and p_op is not None:
+                        op = (float(q_op), float(p_op))
+                except Exception:
+                    op = None
             all_x = [x for _, xs, _ in series for x in xs]
             all_y = [y for _, _, ys in series for y in ys]
             if op:
@@ -390,7 +396,6 @@ def download_report(well_name, page_name, GW, results_dict, df_curve):
                         pb_line = f'<line x1="{L}" y1="{Y(pb):.1f}" x2="{W-R}" y2="{Y(pb):.1f}" stroke="#16A34A" stroke-width="1.2" stroke-dasharray="5,4" /><text x="{W-R-2}" y="{Y(pb)-4:.1f}" font-size="9" fill="#16A34A" text-anchor="end">Pb = {pb:,.0f} psi</text>'
                 except Exception:
                     pass
-                # FIX v7.4.2: Test label BELOW point so it does not cover curve
                 test_dot = ""
                 if qt is not None:
                     lx = min(X(qt) + 8, W - R - 110)
@@ -424,7 +429,6 @@ def download_report(well_name, page_name, GW, results_dict, df_curve):
                 """
     except Exception:
         chart_html = ""
-    # FIX v7.4.2: Skin note - shows only if Skin changed >= 3
     skin_note = ""
     try:
         s_orig = float(GW.get('S', 0))
