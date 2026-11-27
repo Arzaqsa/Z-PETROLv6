@@ -1,4 +1,4 @@
-# utils.py - Z-PETROL v8.3 FINAL - LOCKED | Sidebar + Auth + Global Well + Chain
+# utils.py - Z-PETROL v8.4 FINAL - LOCKED | Sidebar + Auth + Global Well + Chain
 # CLEAN RULES:
 # 1. No reports.py. Single report = download_report() here.
 # 2. Input table = TRUE inputs only. No Bo / mu / PI in Input.
@@ -12,6 +12,9 @@
 #    Z2 Operating Point now shown in report chart (was Test only). Z2 IPR label = IPR (Vogel). Z1 unchanged.
 # 10. v8.3 FIX: Same Z2 report fixes applied to ZPro: chart title = Nodal - IPR vs VLP, IPR label = IPR (Vogel).
 #     Gap_to_Test mapped: unit STB/D, 0 decimals. Z1 / Z2 unchanged.
+# 11. v8.4 FIX: ZESP report: chart title = ESP - Pump Curve - Head vs Rate, label = Pump Curve (Approx),
+#     Y-axis = Head (ft), Pb line + Test point suppressed (they are pressure, not Head).
+#     Results title = 2. RESULTS - ESP Design. Z1 / Z2 / ZPro unchanged.
 import streamlit as st
 import pandas as pd
 
@@ -61,7 +64,7 @@ def check_password():
     with c1:
         login = st.button("Login →", type="primary", use_container_width=True, key="login_btn")
     with c2:
-        st.markdown('<div style="font-size:12.5px; color:#94A3B8; padding-top:10px; text-align:right;">v8.3.0 • 2026</div>', unsafe_allow_html=True)
+        st.markdown('<div style="font-size:12.5px; color:#94A3B8; padding-top:10px; text-align:right;">v8.4.0 • 2026</div>', unsafe_allow_html=True)
     st.markdown("</div>", unsafe_allow_html=True)
     st.markdown("""
     <div style="text-align:center; margin-top:16px; font-size:12.5px; color:#94A3B8; line-height:1.6;">
@@ -413,6 +416,7 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
                 series.append((str(y_col), df_curve[x_col].astype(float).tolist(), df_curve[y_col].astype(float).tolist()))
             op = None
             _pn = str(page_name).lower()
+            _is_zesp = "zesp" in _pn
             if ("zpro" in _pn) or ("nodal" in _pn) or ("z2" in _pn):
                 try:
                     q_op = _get_by_norm("qnodal")
@@ -435,6 +439,9 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
                     qt, pt = None, None
             except Exception:
                 qt, pt = None, None
+            # v8.4: ZESP chart is Head, not Pressure. Do NOT plot Test (Pwf) or Pb on it.
+            if _is_zesp:
+                qt, pt = None, None
             all_x = [x for _, xs, _ in series for x in xs]
             all_y = [y for _, _, ys in series for y in ys]
             if op:
@@ -444,7 +451,8 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
             if all_x and all_y and max(all_x) > 0 and max(all_y) > 0:
                 W, H, L, R, T, B = 620, 280, 50, 10, 22, 32
                 xmax = _math.ceil(max(all_x) / 500.0) * 500.0
-                _ymax_raw = max(float(GW.get("Pr", max(all_y))), max(all_y))
+                # v8.4: ZESP ymax from Head only, NOT Pr (Pr is pressure, not Head)
+                _ymax_raw = max(all_y) if _is_zesp else max(float(GW.get("Pr", max(all_y))), max(all_y))
                 ymax = _math.ceil(_ymax_raw / 1000.0) * 1000.0
                 def X(x): return L + (x / xmax) * (W - L - R) if xmax else L
                 def Y(y): return T + (y / ymax) * (H - T - B) if ymax else H - B
@@ -456,8 +464,10 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
                     pts = " ".join([f"{X(x):.1f},{Y(y):.1f}" for x, y in zip(xs, ys)])
                     dash = 'stroke-dasharray="6,4"' if "VLP" in name else ""
                     polylines += f'<polyline points="{pts}" fill="none" stroke="{col}" stroke-width="2.5" stroke-linejoin="round" {dash} />'
-                    # v8.3: Z2 + ZPro IPR is Vogel only, not Darcy + Vogel
-                    if ("z2" in _pn or "zpro" in _pn) and i == 0 and "VLP" not in name:
+                    # v8.4: ZESP label = Pump Curve, Z2/ZPro IPR = Vogel only
+                    if _is_zesp and i == 0:
+                        lbl = "Pump Curve (Approx)"
+                    elif ("z2" in _pn or "zpro" in _pn) and i == 0 and "VLP" not in name:
                         lbl = "IPR (Vogel)"
                     elif i == 0 and "VLP" not in name:
                         lbl = "IPR Curve - Darcy + Vogel"
@@ -465,12 +475,14 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
                         lbl = name
                     legend += f'<span style="margin-right:10px; font-size:9px;"><span style="display:inline-block; width:14px; height:2px; background:{col}; vertical-align:middle;"></span> {_html.escape(lbl)}</span>'
                 pb_line = ""
-                try:
-                    pb = float(GW.get("Pb", 0))
-                    if 0 < pb < ymax:
-                        pb_line = f'<line x1="{L}" y1="{Y(pb):.1f}" x2="{W-R}" y2="{Y(pb):.1f}" stroke="#16A34A" stroke-width="1.2" stroke-dasharray="5,4" /><text x="{W-R-2}" y="{Y(pb)-4:.1f}" font-size="9" fill="#16A34A" text-anchor="end">Pb = {pb:,.0f} psi</text>'
-                except Exception:
-                    pass
+                # v8.4: Pb line only for pressure charts, NOT ZESP Head chart
+                if not _is_zesp:
+                    try:
+                        pb = float(GW.get("Pb", 0))
+                        if 0 < pb < ymax:
+                            pb_line = f'<line x1="{L}" y1="{Y(pb):.1f}" x2="{W-R}" y2="{Y(pb):.1f}" stroke="#16A34A" stroke-width="1.2" stroke-dasharray="5,4" /><text x="{W-R-2}" y="{Y(pb)-4:.1f}" font-size="9" fill="#16A34A" text-anchor="end">Pb = {pb:,.0f} psi</text>'
+                    except Exception:
+                        pass
                 test_dot = ""
                 if qt is not None:
                     lx = min(X(qt) + 8, W - R - 140)
@@ -490,13 +502,17 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
                     vv = (i / 4.0) * xmax
                     xx = X(vv)
                     grid += f'<line x1="{xx:.1f}" y1="{T}" x2="{xx:.1f}" y2="{H-B}" stroke="#E2E8F0" stroke-width="0.7" /><text x="{xx:.1f}" y="{H-B+14}" font-size="9" fill="#64748B" text-anchor="middle">{vv:,.0f}</text>'
-                # v8.3: Z2 + ZPro chart title = Nodal
-                if "z2" in _pn or "zpro" in _pn:
+                # v8.4: ZESP chart title = ESP Pump Curve
+                if _is_zesp:
+                    chart_title = "ESP - Pump Curve - Head vs Rate"
+                elif "z2" in _pn or "zpro" in _pn:
                     chart_title = "Nodal - IPR vs VLP"
                 elif "Z" in str(page_name) or "IPR" in str(page_name):
                     chart_title = "Inflow Performance Relationship - IPR"
                 else:
                     chart_title = f"Curve - {page_name}"
+                # v8.4: Y-axis label = Head (ft) for ZESP, Pressure (psi) otherwise
+                _ylabel = "Head (ft)" if _is_zesp else "Pressure (psi)"
                 chart_html = f"""
                 <div class="sec-title">3. CHART</div>
                 <div style="text-align:center; font-size:11px; font-weight:700; margin:6px 0 4px 0;">{chart_title}</div>
@@ -505,7 +521,7 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
                   <rect x="{L}" y="{T}" width="{W-L-R}" height="{H-T-B}" fill="none" stroke="#0F172A" stroke-width="1" />
                   {grid}{polylines}{pb_line}{test_dot}{op_dot}
                   <text x="{W/2}" y="{H-4}" text-anchor="middle" font-size="10" fill="#0F172A">Flow Rate Q (STB/Day)</text>
-                  <text x="10" y="{H/2}" text-anchor="middle" font-size="10" fill="#0F172A" transform="rotate(-90 10 {H/2})">Pressure (psi)</text>
+                  <text x="10" y="{H/2}" text-anchor="middle" font-size="10" fill="#0F172A" transform="rotate(-90 10 {H/2})">{_ylabel}</text>
                 </svg>
                 """
     except Exception:
@@ -543,6 +559,8 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
         results_title = "2. RESULTS - Nodal - IPR vs VLP"
     elif str(page_name).lower().startswith("zpro"):
         results_title = "2. RESULTS - Nodal Analysis"
+    elif str(page_name).lower().startswith("zesp"):
+        results_title = "2. RESULTS - ESP Design"
     else:
         results_title = "2. RESULTS - Darcy PI + Vogel IPR"
     html_report = f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{report_title} - {well_name}</title>
