@@ -1,4 +1,4 @@
-# utils.py - Z-PETROL v7 | Sidebar + Auth + Global Well + Chain - CLEAN v7.6.1
+# utils.py - Z-PETROL v7 | Sidebar + Auth + Global Well + Chain - CLEAN v7.6.2
 # CLEAN RULES:
 # 1. No reports.py. Single report = download_report() here.
 # 2. Input table = TRUE inputs only. No Bo / mu / PI in Input. Bo/mu/PI are Results (PVT / Tuning).
@@ -6,6 +6,7 @@
 # 4. PI priority: PI_Tuned > PI_Used > PI. Never first key starting with "pi".
 # 5. v7.6: Chart = PROSPER-Style, Y inverted (0 top, Pr bottom). PVT in 1.5 section. Diagnosis in section 4.
 # 6. v7.6.1 FIX: Qb unit = STB/D. Efficiency = 1 decimal. Regime duplicate removed. Skin footer = 1 decimal.
+# 7. v7.6.2 FIX: _clean_value no longer truncates "- Undersaturated". FlowRegime formula = Pr vs Pb. Footer Skin = 2 decimals like RESULTS. Chart xmax step = 500.
 import streamlit as st
 import pandas as pd
 
@@ -216,12 +217,12 @@ def sidebar_global_well():
         st.caption(f"Pr {GW['Pr']:.0f} | Q_test {GW['Q_test']:.0f} | PI {GW['PI']:.2f} | Pb {GW['Pb']:.0f}")
     return active, GW, mode_chain
 
-# --- PROFESSIONAL A4 REPORT - v7.6.1 - PROSPER Chart + Clean Sections ---
-# v7.6.1 FIXES over v7.6:
-# 1. Qb unit = STB/D (was "-")
-# 2. Efficiency = 1 decimal (was 51.2979), T_res = 0 decimal, Skin = 2 decimals
-# 3. Regime duplicate removed: if Flow_Regime + Regime both sent, Regime is dropped
-# 4. Footer Skin = 1 decimal, e.g. 2.2 (Tuned), never raw float
+# --- PROFESSIONAL A4 REPORT - v7.6.2 - PROSPER Chart + Clean Sections ---
+# v7.6.2 FIXES over v7.6.1:
+# 1. _clean_value/_clean_label: Only truncate if len > 80. Keeps "- Undersaturated" / "- Saturated".
+# 2. FlowRegime formula = "Pr vs Pb - Reservoir Regime" (was "Pwf vs Pb").
+# 3. Footer Skin = 2 decimals, like RESULTS (was 1 decimal -> 2.2 vs 2.25 mismatch).
+# 4. Chart xmax step = 500 (was 5000). AOF 2339 -> xmax 2500, not 5000 empty half.
 def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=None):
     from datetime import datetime
     import html as _html
@@ -282,12 +283,13 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
             "pi": ("STB/D/psi", "kh / [141.2*Bo*mu*(ln(re/rw)-0.75+S)]"), "pidarcy": ("STB/D/psi", "kh / [141.2*Bo*mu*(ln(re/rw)-0.75+S)]"),
             "piused": ("STB/D/psi", "Tuned PI - Skin Only"), "pituned": ("STB/D/psi", "Tuned PI - Skin Only"),
             "aof": ("STB/D", "Vogel Q at Pwf=0"), "qtest": ("STB/D", "Measured Test Rate"), "qo": ("STB/D", "Oil Rate"), "qmax": ("STB/D", "Vogel AOF"),
-            "qb": ("STB/D", "Darcy Q at Pb = PI*(Pr-Pb)"), "qb": ("STB/D", "Darcy Q at Pb = PI*(Pr-Pb)"),
+            "qb": ("STB/D", "Darcy Q at Pb = PI*(Pr-Pb)"),
             "qoperating": ("STB/D", "IPR ∩ VLP Intersection"), "qnodal": ("STB/D", "IPR ∩ VLP Intersection"),
             "pwfoperating": ("psi", "IPR ∩ VLP"), "pwfnodal": ("psi", "IPR ∩ VLP"), "pwf": ("psi", "Flowing Bottomhole Pressure"),
             "pr": ("psi", "Reservoir Pressure"), "pb": ("psi", "Bubble Point Pressure"), "drawdown": ("psi", "Pr - Pwf"),
             "skintuned": ("-", "Tuned Skin from Test"), "skin": ("-", "Skin Factor S"), "s": ("-", "Skin Factor S"),
-            "efficiency": ("%", "Q / AOF * 100"), "wellefficiency": ("%", "Q / AOF * 100"), "flowregime": ("-", "Pwf vs Pb"), "regime": ("-", "Pwf vs Pb"),
+            "efficiency": ("%", "Q / AOF * 100"), "wellefficiency": ("%", "Q / AOF * 100"),
+            "flowregime": ("-", "Pr vs Pb - Reservoir Regime"), "regime": ("-", "Pr vs Pb - Reservoir Regime"),
             "tdh": ("ft", "Total Dynamic Head"), "stages": ("-", "TDH / Head per Stage"), "amps": ("A", "Motor Current"), "hp": ("HP", "Motor Power"),
             "npv": ("USD", "Net Present Value"), "payout": ("months", "Payback Period"),
         }
@@ -304,7 +306,8 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
             return "Tuned by Skin"
         if s.upper().startswith("TUNED_BY"):
             return "Tuned by " + s.split("_", 2)[-1].replace("_", " ").title()
-        if "Darcy + Vogel (Composite)" in s:
+        # v7.6.2 FIX: Only truncate if > 80 chars. Keeps "- Undersaturated".
+        if "Darcy + Vogel (Composite)" in s and len(s) > 80:
             return "Darcy + Vogel (Composite)"
         return s.replace("_", " ")
 
@@ -312,7 +315,8 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
         if isinstance(v, str):
             if v.strip().upper() == "TUNED_BY_SKIN":
                 return "Tuned by Skin"
-            if "Darcy + Vogel (Composite)" in v and len(v) > 35:
+            # v7.6.2 FIX: Only truncate if > 80 chars. Old bug cut at 35 and removed "- Undersaturated".
+            if "Darcy + Vogel (Composite)" in v and len(v) > 80:
                 return "Darcy + Vogel (Composite)"
         return v
 
@@ -422,7 +426,8 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
                 all_x.append(qt); all_y.append(pt)
             if all_x and all_y and max(all_x) > 0 and max(all_y) > 0:
                 W, H, L, R, T, B = 620, 280, 50, 10, 22, 32
-                xmax = _math.ceil(max(all_x) / 5000.0) * 5000.0
+                # v7.6.2: xmax step 500 (was 5000). AOF 2339 -> xmax 2500.
+                xmax = _math.ceil(max(all_x) / 500.0) * 500.0
                 _ymax_raw = max(float(GW.get("Pr", max(all_y))), max(all_y))
                 ymax = _math.ceil(_ymax_raw / 1000.0) * 1000.0
                 def X(x): return L + (x / xmax) * (W - L - R) if xmax else L
@@ -500,13 +505,15 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
         if _skin_live is not None:
             s_tuned = float(_skin_live)
             if abs(s_tuned - s_orig) >= 3:
-                skin_note = f'<div style="font-size:8.5px; color:#DC2626; text-align:center; margin-top:6px; font-weight:700;">Note: Skin changed from Initial {s_orig:.1f} to Tuned {s_tuned:.1f} (Δ {s_tuned-s_orig:.1f}) to match test - Verify kh / test validity.</div>'
+                # v7.6.2: 2 decimals, like RESULTS
+                skin_note = f'<div style="font-size:8.5px; color:#DC2626; text-align:center; margin-top:6px; font-weight:700;">Note: Skin changed from Initial {s_orig:.2f} to Tuned {s_tuned:.2f} (Δ {s_tuned-s_orig:.2f}) to match test - Verify kh / test validity.</div>'
     except Exception:
         skin_note = ""
     now_str = datetime.now().strftime('%Y-%m-%d %H:%M')
     title_map = {"Z1": "Z1 - Well Performance v7 - Professional Report", "Z2": "Z2 - Advanced IPR v7 - Professional Report", "ZPro": "ZPro - Nodal Analysis v7 - Professional Report", "ZESP": "ZESP - ESP Design v7 - Professional Report", "WellMind": "WellMind - DCA Forecast v7 - Professional Report", "FieldSense": "FieldSense - Workover Economics v7 - Professional Report"}
     report_title = title_map.get(str(page_name).split("_")[0], f"{page_name} - Professional Report")
-    _footer_skin = f"{float(_skin_live):.1f} (Tuned)" if _skin_live is not None else f"{GW.get('S','-')} (Initial)"
+    # v7.6.2: Footer Skin 2 decimals, like RESULTS
+    _footer_skin = f"{float(_skin_live):.2f} (Tuned)" if _skin_live is not None else f"{GW.get('S','-')} (Initial)"
     html_report = f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{report_title} - {well_name}</title>
 <style>@page {{ size: A4; margin: 12mm; }} * {{ box-sizing: border-box; }} body {{ font-family: Arial, Helvetica, sans-serif; margin:0; background:#E5E7EB; color:#000; }} .page {{ width: 210mm; min-height: 297mm; margin: 0 auto; background:white; padding: 14mm 12mm 10mm 12mm; }} .top-title {{ text-align:center; font-size:14px; font-weight:800; color:#1E3A8A; margin:0; }} .top-sub {{ text-align:center; font-size:8.5px; color:#475569; margin:3px 0 8px 0; border-bottom:2.5px solid #1E3A8A; padding-bottom:6px; }} .sec-title {{ background:#1E3A8A; color:white; font-size:11px; font-weight:800; padding:5px 8px; margin:10px 0 0 0; }} table {{ width:100%; border-collapse:collapse; font-size:9.5px; }} td, th {{ border:1px solid #94A3B8; padding:4px 5px; text-align:left; }} th {{ background:#DBEAFE; color:#0F172A; font-size:9px; }} td b {{ font-weight:700; }} .foot {{ border-top:1px solid #0F172A; margin-top:10px; padding-top:5px; font-size:8px; color:#475569; text-align:center; }} .foot2 {{ font-size:8px; color:#94A3B8; text-align:center; margin-top:2px; }} @media print {{ body {{ background:white; }} .page {{ width:auto; min-height:auto; padding:0; }} }} @media(max-width:700px) {{ .page {{ width:100%; padding:12px; }} }}</style></head><body><div class="page">
 <div class="top-title">{report_title}</div>
