@@ -1,11 +1,12 @@
 # core_physics.py - Z-PETROL v7 | Single Source of Truth
-# PROSPER-Style: Darcy + Vogel + Skin Tuning + Vasquez-Beggs + DAK
+# PROSPER-Style: Darcy + Vogel + Skin Tuning + Vasquez-Beggs + DAK + VLP
 # RULES:
 # 1. No Factor tuning. Tuning = Skin only.
 # 2. No overwrite of Q_test. Q_test is measured.
 # 3. No hardcoded well. All inputs passed in.
 # 4. Vogel has 3 cases: Pr > Pb, Pr == Pb, Pr < Pb
 # 5. No Hard Clip. Validation returns warnings, does not clip.
+# 6. VLP lives HERE ONLY. Z2 / ZPro / ZESP call vlp_pwf(), they do NOT have their own VLP.
 import numpy as np
 
 # --- Validation - No Hard Clip ---
@@ -228,3 +229,51 @@ def pvt_at(P, T_F, API, gas_gravity, GOR):
     except Exception:
         mu_o = 1.0
     return {"Rs": float(Rs), "Bo": float(Bo), "Z": float(Z), "mu_o": float(mu_o), "gamma_gs": float(g_gs)}
+
+# --- VLP - Single Source of Truth - FIXED v7.4.5 ---
+# Physics: Standing / McCain. Free gas lightens column.
+# No well-specific numbers. Works for any GOR / WC / API.
+# If GOR_free = 0 -> V_g = 0 -> returns to old liquid-only VLP automatically.
+def vlp_pwf(Q_liq, Qo, Qw, GOR, Rs, Z, T_F, P_wh, Depth, Tubing_ID, API, WC, gas_gravity):
+    """
+    Returns Pwf from VLP for a given liquid rate.
+    Q_liq: total liquid rate (bpd)
+    Qo, Qw: oil / water rates (bpd)
+    GOR: producing GOR (scf/stb), Rs: solution GOR at Pwh (scf/stb)
+    """
+    if Q_liq is None or Q_liq <= 0:
+        return float(P_wh)
+    # 1. Oil / Water gravity from API / WC
+    gamma_o = 141.5 / (API + 131.5) if API else 0.85
+    rho_o = gamma_o * 62.4
+    rho_w = 62.4
+    # 2. Free gas
+    GOR_free = max(0.0, float(GOR) - float(Rs))
+    # 3. Gas properties at wellhead (approx, for density)
+    T_R = float(T_F) + 460.0
+    P_avg = max(float(P_wh) + 500.0, 100.0)
+    Bg = 0.00504 * float(Z) * T_R / P_avg if P_avg > 0 else 0.0  # ft3/scf
+    # Gas density: rho_g = 2.7 * P * gamma_g / (Z * T_R)  [lb/ft3]
+    rho_g = 2.7 * P_avg * float(gas_gravity) / (float(Z) * T_R) if Z > 0 else 0.0
+    # 4. Volumes at avg conditions
+    V_o = float(Qo) * 1.1
+    V_w = float(Qw) * 1.0
+    V_g = float(Qo) * GOR_free * Bg / 5.615 if Qo > 0 else 0.0
+    V_total = V_o + V_w + V_g
+    if V_total <= 0:
+        rho_mix = rho_o
+    else:
+        rho_mix = (V_o * rho_o + V_w * rho_w + V_g * rho_g) / V_total
+    # 5. Hydrostatic + Wellhead + Friction (generic, NOT tuned to W-01)
+    hydrostatic = rho_mix * float(Depth) / 144.0
+    friction = 0.02 * (float(Q_liq) / 1000.0) ** 2 * (float(Depth) / 8000.0) * 100.0
+    return float(P_wh + hydrostatic + friction)
+
+def get_vlp_curve(Q_grid, GOR, Rs, Z, T_F, P_wh, Depth, Tubing_ID, API, WC, gas_gravity):
+    """Returns Pwf_vlp array for Q_grid. Used by Z2 / ZPro / ZESP - ONE function."""
+    out = []
+    for q in Q_grid:
+        qo = float(q) * (1.0 - float(WC) / 100.0)
+        qw = float(q) * (float(WC) / 100.0)
+        out.append(vlp_pwf(q, qo, qw, GOR, Rs, Z, T_F, P_wh, Depth, Tubing_ID, API, WC, gas_gravity))
+    return np.array(out)
