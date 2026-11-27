@@ -1,5 +1,6 @@
 # utils.py - Z-PETROL v7 | Sidebar + Auth + Global Well + Chain - FIXED v7.2
 # FIX: Removed st.session_state["well_mode"] = ... - it caused StreamlitWidgetAlreadyInstantiated
+# FIX v7.3: download_report is now Professional HTML, Auto Multi-Curve, NO page changes needed
 import streamlit as st
 import pandas as pd
 
@@ -254,26 +255,100 @@ def sidebar_global_well():
     return active, GW, mode_chain
 
 def download_report(well_name, page_name, GW, results_dict, df_curve):
+    """Professional HTML Report - Auto Multi-Curve, NO page changes needed"""
     from datetime import datetime
-    lines = []
-    lines.append(f"Z-PETROL v7 - {page_name} Report")
-    lines.append(f"Generated: {datetime.now().strftime('%Y-%m-%d %H:%M')}")
-    lines.append(f"Engineer: Eng. Arzaq Al-Tairy | Ministry of Oil & Minerals - Yemen")
-    lines.append("="*50)
-    lines.append(f"Well: {well_name} | Field: {GW.get('field','')}")
-    lines.append(f"Pr: {GW.get('Pr',0):.0f} psi | Pb: {GW.get('Pb',0):.0f} psi | Q_test: {GW.get('Q_test',0):.0f} bpd")
-    lines.append(f"PI: {GW.get('PI',0):.3f} bpd/psi | Skin: {GW.get('S',0):.1f}")
-    lines.append("="*50)
-    lines.append("RESULTS:")
-    for k, v in results_dict.items():
-        lines.append(f"- {k}: {v}")
-    lines.append("="*50)
-    lines.append("METHOD: Darcy + Vogel (Composite if Pr>Pb, Pure Vogel if Pr<=Pb)")
-    lines.append("TUNING: Skin Only. Q_test NOT overwritten.")
-    lines.append("VERSION: v7.0.0 | Single Source: core_physics.py")
-    report_txt = "\n".join(lines)
+    import html as _html
+    COLORS = ["#1E3A8A", "#DC2626", "#059669", "#D97706", "#7C3AED", "#0891B2"]
+    svg_chart, legend_html = "", ""
+    try:
+        cols = list(df_curve.columns)
+        if len(cols) >= 2:
+            if "pwf" in str(cols[0]).lower() and "q" in str(cols[1]).lower():
+                x_col, y_cols = cols[1], [cols[0]]
+            else:
+                x_col, y_cols = cols[0], cols[1:]
+            all_series = []
+            for y_col in y_cols:
+                all_series.append((str(y_col), df_curve[x_col].astype(float).tolist(), df_curve[y_col].astype(float).tolist()))
+            try:
+                if float(GW.get("Q_test", 0)) > 0 and float(GW.get("Pwf", 0)) > 0:
+                    all_series.append(("Test Point", [float(GW["Q_test"])], [float(GW["Pwf"])]))
+            except Exception:
+                pass
+            op = None
+            try:
+                q_op = st.session_state.get("chain_Q_nodal") or results_dict.get("Q_nodal") or results_dict.get("Q_operating") or results_dict.get("Operating_Q")
+                p_op = st.session_state.get("chain_Pwf_nodal") or results_dict.get("Pwf_nodal") or results_dict.get("Pwf_operating") or results_dict.get("Operating_Pwf")
+                if q_op is not None and p_op is not None:
+                    op = (float(q_op), float(p_op))
+            except Exception:
+                op = None
+            all_x = [x for _, xs, _ in all_series for x in xs]
+            all_y = [y for _, _, ys in all_series for y in ys]
+            if op:
+                all_x.append(op[0]); all_y.append(op[1])
+            if all_x and all_y and max(all_x) > 0 and max(all_y) > 0:
+                W, H, PAD_L, PAD_B, PAD_T, PAD_R = 560, 340, 48, 36, 12, 12
+                xmax, ymax = max(all_x), max(all_y)
+                polylines = ""
+                for i, (name, xs, ys) in enumerate(all_series):
+                    col = COLORS[i % len(COLORS)]
+                    if name == "Test Point":
+                        px = PAD_L + (xs[0] / xmax) * (W - PAD_L - PAD_R)
+                        py = H - PAD_B - (ys[0] / ymax) * (H - PAD_B - PAD_T)
+                        polylines += f'<circle cx="{px:.1f}" cy="{py:.1f}" r="6" fill="#DC2626" stroke="white" stroke-width="2" />'
+                        legend_html += f'<span style="margin-right:10px; font-size:12px;">🔴 {name}</span>'
+                        continue
+                    pts = " ".join([f"{PAD_L + (x/xmax)*(W-PAD_L-PAD_R):.1f},{H-PAD_B-(y/ymax)*(H-PAD_B-PAD_T):.1f}" for x, y in zip(xs, ys)])
+                    dash = 'stroke-dasharray="6,4"' if "VLP" in name or "Vogel" in name else ""
+                    polylines += f'<polyline points="{pts}" fill="none" stroke="{col}" stroke-width="3" stroke-linejoin="round" {dash} />'
+                    legend_html += f'<span style="margin-right:10px; font-size:12px;"><span style="display:inline-block; width:18px; height:3px; background:{col}; vertical-align:middle;"></span> {_html.escape(name)}</span>'
+                op_dot = ""
+                if op:
+                    opx = PAD_L + (op[0]/xmax)*(W-PAD_L-PAD_R)
+                    opy = H - PAD_B - (op[1]/ymax)*(H-PAD_B-PAD_T)
+                    op_dot = f'<circle cx="{opx:.1f}" cy="{opy:.1f}" r="7" fill="#DC2626" stroke="white" stroke-width="2" /><text x="{opx+10:.1f}" y="{opy-8:.1f}" font-size="11" fill="#DC2626" font-weight="700">Operating Point ({op[0]:,.0f}, {op[1]:,.0f})</text>'
+                svg_chart = f"""
+                <div class="box"><div class="box-title">📈 Chart - {page_name}</div>
+                <div style="margin-bottom:8px;">{legend_html}</div>
+                <svg viewBox="0 0 {W} {H}" style="width:100%; height:auto; background:#F8FAFC; border-radius:8px;">
+                  <line x1="{PAD_L}" y1="{H-PAD_B}" x2="{W-PAD_R}" y2="{H-PAD_B}" stroke="#CBD5E1" />
+                  <line x1="{PAD_L}" y1="{PAD_T}" x2="{PAD_L}" y2="{H-PAD_B}" stroke="#CBD5E1" />
+                  {polylines}{op_dot}
+                  <text x="{W/2}" y="{H-6}" text-anchor="middle" font-size="11" fill="#64748B">{_html.escape(str(x_col))}</text>
+                  <text x="8" y="16" font-size="11" fill="#64748B">Pressure (psi)</text>
+                </svg>
+                <div style="font-size:12px; color:#64748B; margin-top:6px;">Max X: {xmax:,.0f} | Max Y: {ymax:,.0f} | Curves: {len(all_series)}</div>
+                </div>"""
+    except Exception:
+        svg_chart = ""
+    def _fmt(v):
+        try:
+            f = float(v); return f"{f:,.2f}" if abs(f) < 100 and f != int(f) else f"{f:,.0f}"
+        except Exception:
+            return str(v)
+    input_rows = "".join([f"<tr><td>{l}</td><td><b>{_html.escape(str(_fmt(well_name if k is None else GW.get(k,'-'))))}</b></td></tr>" for l, k in [("Well",None),("Field","field"),("Pr (psi)","Pr"),("Pb (psi)","Pb"),("Q_test (bpd)","Q_test"),("Pwf Test (psi)","Pwf"),("GOR (scf/stb)","GOR"),("API","API"),("WC (%)","WC"),("Depth (ft)","Depth"),("kh (md-ft)","kh"),("Skin S","S"),("PI (bpd/psi)","PI"),("Bo","Bo"),("mu_o (cp)","mu_o"),("re/rw","re_rw"),("T (F)","T_F"),("Gas Gravity","gas_gravity"),("Tubing ID (in)","Tubing_ID"),("THP (psi)","THP")]])
+    result_rows = "".join([f'<tr><td>{_html.escape(str(k).replace("_"," "))}</td><td><b>{_html.escape(str(v))}</b></td></tr>' for k, v in results_dict.items()])
+    curve_html = ""
+    try:
+        ch = "".join([f"<th>{_html.escape(str(c))}</th>" for c in df_curve.columns])
+        cb = "".join(["<tr>" + "".join([f"<td>{_html.escape(str(_fmt(x)))}</td>" for x in r.tolist()]) + "</tr>" for _, r in df_curve.head(20).iterrows()])
+        curve_html = f'<div class="box"><div class="box-title">📋 Curve Data - First 20 Points (Full data in CSV)</div><table class="tbl"><tr>{ch}</tr>{cb}</table></div>'
+    except Exception:
+        pass
+    now_str = datetime.now().strftime('%Y-%m-%d %H:%M')
+    html_report = f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Z-PETROL v7 - {page_name} - {well_name}</title>
+<style>* {{ box-sizing: border-box; }} body {{ font-family: -apple-system, Arial, sans-serif; margin:0; background:#F1F5F9; color:#0F172A; }} .page {{ max-width: 760px; margin: 0 auto; background:white; }} .header {{ background: linear-gradient(135deg,#0F172A,#1E3A8A 55%,#2563EB); color:white; padding:26px 22px 20px 22px; }} .header .top {{ font-size:11px; letter-spacing:2px; opacity:0.75; font-weight:700; }} .header h1 {{ margin:8px 0 0 0; font-size:28px; }} .header h1 span {{ color:#FBBF24; }} .header p {{ margin:6px 0 0 0; opacity:0.88; font-size:13.5px; }} .badge {{ display:inline-block; background:rgba(255,255,255,0.18); padding:4px 10px; border-radius:20px; font-size:12px; margin-top:10px; margin-right:6px; }} .content {{ padding:18px; }} .audit {{ background:#F1F5F9; border-left:4px solid #1E3A8A; padding:10px 12px; border-radius:8px; font-size:13px; margin-bottom:14px; }} .box {{ border:1.5px solid #E2E8F0; border-radius:12px; padding:14px; margin-bottom:14px; }} .box-title {{ font-size:15px; font-weight:800; margin-bottom:10px; }} table.tbl {{ width:100%; border-collapse:collapse; font-size:13.5px; }} table.tbl td, table.tbl th {{ border-bottom:1px solid #E2E8F0; padding:8px 6px; text-align:left; }} table.tbl th {{ background:#F8FAFC; color:#475569; font-size:12px; }} .grid {{ display:grid; grid-template-columns:1fr 1fr; gap:12px; }} @media(max-width:560px) {{ .grid {{ grid-template-columns:1fr; }} }} .footer {{ background:#0F172A; color:white; padding:18px 22px; font-size:12.5px; line-height:1.7; }} .footer b {{ color:#FBBF24; }} .footer .small {{ opacity:0.7; }} .method {{ background:#FFFBEB; border:1px solid #FDE68A; padding:12px; border-radius:10px; font-size:12.5px; line-height:1.6; margin-bottom:14px; }}</style></head><body><div class="page">
+<div class="header"><div class="top">MINISTRY OF OIL & MINERALS • YEMEN</div><h1>🛢️ Z-PETROL <span>v7</span> - {page_name}</h1><p>Well Performance Report &nbsp;|&nbsp; Darcy + Vogel &nbsp;|&nbsp; Skin Tuning</p><div><span class="badge">● Well: {well_name}</span><span class="badge">Field: {GW.get('field','')}</span><span class="badge">{now_str}</span></div></div>
+<div class="content"><div class="audit"><b>Generated:</b> {now_str} &nbsp;|&nbsp; <b>Engineer:</b> Eng. Arzaq Al-Tairy &nbsp;|&nbsp; <b>Version:</b> v7.0.0 &nbsp;|&nbsp; <b>Source:</b> core_physics.py</div>
+<div class="grid"><div class="box"><div class="box-title">📥 Inputs - Global Well</div><table class="tbl">{input_rows}</table></div><div class="box"><div class="box-title">📤 Outputs - Results</div><table class="tbl">{result_rows}</table></div></div>
+{svg_chart}{curve_html}
+<div class="method"><b>Method:</b> Darcy + Vogel (Composite if Pr &gt; Pb, Pure Vogel if Pr &le; Pb) &nbsp;|&nbsp; <b>Tuning:</b> Skin Only. Q_test NOT overwritten. &nbsp;|&nbsp; <b>Chain:</b> Z1 → Z2 → ZPro → ZESP → WellMind → FieldSense</div>
+<div style="font-size:12px; color:#94A3B8; text-align:center; padding-bottom:10px;">This report is generated from live well data. Verify inputs before using for operational decisions.</div></div>
+<div class="footer"><div><b>Z-PETROL v7</b> &nbsp;|&nbsp; By <b>Eng. Arzaq Al-Tairy</b><br/>Ministry of Oil & Minerals - Yemen</div><div class="small">Contact: arzaq.altairy@gmail.com<br/>© 2026 Eng. Arzaq Al-Tairy - All Rights Reserved &nbsp;|&nbsp; Page 1 of 1</div></div>
+</div></body></html>"""
     c1, c2 = st.columns(2)
     with c1:
-        st.download_button(f"Download {page_name} Report (.txt)", data=report_txt.encode("utf-8"), file_name=f"{well_name}_{page_name}_Report.txt", mime="text/plain", use_container_width=True, key=f"dl_report_{page_name}")
+        st.download_button(f"Download {page_name} Report (.html)", data=html_report.encode("utf-8"), file_name=f"{well_name}_{page_name}_Report.html", mime="text/html", use_container_width=True, key=f"dl_report_{page_name}")
     with c2:
         st.download_button(f"Download {page_name} Curve (.csv)", data=df_curve.to_csv(index=False).encode("utf-8"), file_name=f"{well_name}_{page_name}_Curve.csv", mime="text/csv", use_container_width=True, key=f"dl_curve_{page_name}")
