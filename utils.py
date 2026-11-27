@@ -258,3 +258,28 @@ def sidebar_global_well():
         st.caption(f"Pr {GW['Pr']:.0f} | Q_test {GW['Q_test']:.0f} | PI {GW['PI']:.2f} | Pb {GW['Pb']:.0f}")
 
     return active, GW, mode_chain
+    def download_report(well_name, page_name, GW, results_dict, df_curve):
+    import streamlit as st
+    from datetime import datetime
+    lines = []
+    lines.append(f"Z-PETROL v7 - {page_name} Report")
+    lines.append(f"Generated: {datetime.now().strftime('%Y-%m-%d %H:%M')}")
+    lines.append(f"Engineer: Eng. Arzaq Al-Tairy | Ministry of Oil & Minerals - Yemen")
+    lines.append("="*50)
+    lines.append(f"Well: {well_name} | Field: {GW.get('field','')}")
+    lines.append(f"Pr: {GW.get('Pr',0):.0f} psi | Pb: {GW.get('Pb',0):.0f} psi | Q_test: {GW.get('Q_test',0):.0f} bpd")
+    lines.append(f"PI: {GW.get('PI',0):.3f} bpd/psi | Skin: {GW.get('S',0):.1f}")
+    lines.append("="*50)
+    lines.append("RESULTS:")
+    for k, v in results_dict.items():
+        lines.append(f"- {k}: {v}")
+    lines.append("="*50)
+    lines.append("METHOD: Darcy + Vogel (Composite if Pr>Pb, Pure Vogel if Pr<=Pb)")
+    lines.append("TUNING: Skin Only. Q_test NOT overwritten.")
+    lines.append("VERSION: v7.0.0 | Single Source: core_physics.py")
+    report_txt = "\n".join(lines)
+    c1, c2 = st.columns(2)
+    with c1:
+        st.download_button(f"Download {page_name} Report (.txt)", data=report_txt.encode("utf-8"), file_name=f"{well_name}_{page_name}_Report.txt", mime="text/plain", use_container_width=True, key=f"dl_report_{page_name}")
+    with c2:
+        st.download_button(f"Download {page_name} Curve (.csv)", data=df_curve.to_csv(index=False).encode("utf-8"), file_name=f"{well_name}_{page_name}_Curve.csv", mime="text/csv", use_container_width=True, key=f"dl_curve_{page_name}")
