@@ -1,7 +1,9 @@
-# pages/01_Z1_Well_Performance.py - Z1 v8.0 FINAL - LOCKED | Z-PETROL v8
+# pages/01_Z1_Well_Performance.py - Z1 v8.1 FINAL - LOCKED | Z-PETROL v8
 # GOLDEN STANDARD: All other pages copy this template.
 # RULES: 1. Tuning = Skin only. 2. Q_test measured, never overwritten. 3. No calc here, all from core_physics.
 # 4. UI = Hero + KPI + Section Title. 5. Chart PROSPER Y inverted. 6. results = floats.
+# v8.1 FIX: tune_status_display = Tuned by Skin in Live KPI (was TUNED_BY_SKIN raw).
+# v8.1 FIX: Method caption uses x instead of * so Markdown does not eat it (was 141.2Bomu).
 # v8.0 FIX: df_report = Q-first [Q, Pwf]. Skin 2 decimals everywhere. T_res from GW only.
 import streamlit as st
 import numpy as np
@@ -93,6 +95,16 @@ if use_tuning and Q_test > 0:
 else:
     PI_used, S_tuned, tune_status = PI_darcy, S_orig, "NO_TUNING_DARCY"
 
+# v8.1 FIX: Display only - TUNED_BY_SKIN -> Tuned by Skin in Live KPI
+if str(tune_status) == "TUNED_BY_SKIN":
+    tune_status_display = "Tuned by Skin"
+elif str(tune_status) == "NO_TUNING_DARCY":
+    tune_status_display = "No Tuning - Darcy"
+elif str(tune_status) == "NO_TEST":
+    tune_status_display = "No Test"
+else:
+    tune_status_display = str(tune_status)
+
 AOF = vogel_aof(Pr, Pb, PI_used)
 Q_at_Pwf = vogel_q(Pr, Pb, PI_used, Pwf_test)
 Qb = PI_used * (Pr - Pb) if Pr > Pb else 0.0
@@ -118,7 +130,7 @@ with c1:
 with c2:
     st.markdown(f'<div class="kpi-card"><div class="kpi-label">PI Used (Tuned)</div><div class="kpi-value">{PI_used:.3f}</div><div class="kpi-sub">bpd/psi • Feeds Z2 / ZPro / ZESP</div></div>', unsafe_allow_html=True)
 with c3:
-    st.markdown(f'<div class="kpi-card"><div class="kpi-label">Skin Orig → Tuned</div><div class="kpi-value">{S_orig:.2f} → {S_tuned:.2f}</div><div class="kpi-sub">{tune_status}</div></div>', unsafe_allow_html=True)
+    st.markdown(f'<div class="kpi-card"><div class="kpi-label">Skin Orig → Tuned</div><div class="kpi-value">{S_orig:.2f} → {S_tuned:.2f}</div><div class="kpi-sub">{tune_status_display}</div></div>', unsafe_allow_html=True)
 with c4:
     st.markdown(f'<div class="kpi-card"><div class="kpi-label">AOF (Vogel)</div><div class="kpi-value">{AOF:,.0f}</div><div class="kpi-sub">bpd • Q at Pwf=0</div></div>', unsafe_allow_html=True)
 st.caption(f"PVT at Pwf_test: Bo={Bo:.3f} | mu_o={mu_o:.2f} cp | Rs={Rs:.0f} scf/stb | Z={Zf:.3f} | Q at Pwf_test (Vogel) = {Q_at_Pwf:.0f} bpd vs Q_test = {Q_test:.0f} bpd")
@@ -151,7 +163,7 @@ st.plotly_chart(fig, use_container_width=True)
 st.markdown('<div class="sec-title">IPR TABLE</div>', unsafe_allow_html=True)
 df = pd.DataFrame({"Pwf (psi)": np.round(pwf_arr, 0), "Q Tuned (bpd)": np.round(q_arr, 0), "Q Darcy (bpd)": np.round(q_darcy_arr, 0)})
 st.dataframe(df, use_container_width=True, hide_index=True)
-st.caption("Method: Darcy PI = kh/[141.2*Bo*mu*(ln(re/rw)-0.75+S)] | Vogel: Qb=PI*(Pr-Pb), Qmax=Qb+PI*Pb/1.8 if Pr>Pb, else Pure Vogel on Pr | Tuning: Solve PI from Q_test, convert to Skin. No Factor. | Core: core_physics.py v8")
+st.caption("Method: Darcy PI = kh / [141.2 x Bo x mu x (ln(re/rw) - 0.75 + S)] | Vogel: Qb = PI x (Pr - Pb), Qmax = Qb + PI x Pb / 1.8 if Pr > Pb, else Pure Vogel on Pr | Tuning: Solve PI from Q_test, convert to Skin. No Factor. | Core: core_physics.py v8")
 
 df_report = pd.DataFrame({"Q (bpd)": np.round(q_arr, 0), "Pwf (psi)": np.round(pwf_arr, 0)})
 results = {
@@ -170,4 +182,4 @@ results = {
     "T_res": float(T_res),
 }
 download_report(active, "Z1", GW, results, df_report)
-st.caption("© 2026 Eng. Arzaq Al-Tairy | Z1 v8.0 FINAL - LOCKED | Z-PETROL v8")
+st.caption("© 2026 Eng. Arzaq Al-Tairy | Z1 v8.1 FINAL - LOCKED | Z-PETROL v8")
