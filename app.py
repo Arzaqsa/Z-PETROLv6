@@ -1,4 +1,6 @@
 # app.py - Z-PETROL v7 | Main Hub - Professional UI - English Only
+# CLEAN v7.4.5: No reports.py, No calculation here. Hub = Display only.
+# PI Rule: Chain PI (from Z1) overrides GW PI. Hub never reads GW PI directly.
 import streamlit as st
 import sys, os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -89,8 +91,28 @@ st.markdown(f"""
 </div>
 """, unsafe_allow_html=True)
 
-# --- 6. KPI CARDS ---
-pi_val = GW.get('PI', '-')
+# --- 6. KPI CARDS - CLEAN v7.4.5: PI from Chain first, GW second ---
+# FIX: Hub must NOT trust GW['PI'] blindly. Chain is owner of tuned PI.
+# sidebar_global_well() already applies Chain to GW, but we double-check here
+# so Hub stays correct even if sidebar logic changes later.
+_chain_pi = st.session_state.get("chain_PI", None)
+if _chain_pi is not None:
+    try:
+        pi_val = float(_chain_pi)
+        pi_source = "Tuned (Z1)"
+    except Exception:
+        pi_val = GW.get('PI', '-')
+        pi_source = "Manual"
+else:
+    pi_val = GW.get('PI', '-')
+    pi_source = "Manual"
+
+# Format PI to 2 decimals for display, keep '-' if missing
+try:
+    pi_display = f"{float(pi_val):.2f}"
+except Exception:
+    pi_display = str(pi_val)
+
 q_test = GW.get('Q_test', '-')
 pr_val = GW.get('Pr', '-')
 pwf_val = GW.get('Pwf', '-')
@@ -100,7 +122,7 @@ c1, c2, c3, c4, c5 = st.columns(5)
 with c1:
     st.markdown(f'<div class="kpi-card"><div class="kpi-label">Well</div><div class="kpi-value">{active}</div><div class="kpi-sub">Active Well</div></div>', unsafe_allow_html=True)
 with c2:
-    st.markdown(f'<div class="kpi-card"><div class="kpi-label">PI</div><div class="kpi-value">{pi_val}</div><div class="kpi-sub">bbl/d/psi</div></div>', unsafe_allow_html=True)
+    st.markdown(f'<div class="kpi-card"><div class="kpi-label">PI</div><div class="kpi-value">{pi_display}</div><div class="kpi-sub">bbl/d/psi • {pi_source}</div></div>', unsafe_allow_html=True)
 with c3:
     st.markdown(f'<div class="kpi-card"><div class="kpi-label">Q Test</div><div class="kpi-value">{q_test}</div><div class="kpi-sub">bbl/d</div></div>', unsafe_allow_html=True)
 with c4:
@@ -111,7 +133,7 @@ with c5:
 if str(pi_val) in ['-', 'None', ''] or str(q_test) in ['-', 'None', '']:
     st.warning("Well data is incomplete. Upload Excel file or select a well from the sidebar, or use Single Mode in each app.")
 else:
-    st.success(f"Connected: Well = {active} | Mode = {mode_chain} | PI = {pi_val} | Q_test = {q_test}")
+    st.success(f"Connected: Well = {active} | Mode = {mode_chain} | PI = {pi_display} ({pi_source}) | Q_test = {q_test}")
 
 st.markdown("### Choose Module")
 st.caption("Each app uses Common Well Inputs + its own App-Specific Inputs. Select from the left sidebar or the cards below.")
@@ -151,4 +173,5 @@ st.markdown("""
 </div>
 """, unsafe_allow_html=True)
 
-st.caption("Core: core_physics.py | Utils: utils.py | Reports: report.py | Pages: pages/ | v7 - Unified UI")
+# FIX v7.4.5: Removed stale "Reports: report.py" - reports.py is deleted. Single report = utils.py
+st.caption("Core: core_physics.py | Utils: utils.py | Pages: pages/ | v7 - Unified UI")
