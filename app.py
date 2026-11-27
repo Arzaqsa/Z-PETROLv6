@@ -1,4 +1,4 @@
-# app.py - Z-PETROL v7 | Main Hub - Professional UI
+# app.py - Z-PETROL v7 | Main Hub - Professional UI - English Only
 import streamlit as st
 import sys, os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -15,14 +15,9 @@ st.set_page_config(
 # --- 2. PROFESSIONAL CSS - Unified Design System ---
 st.markdown("""
 <style>
-    /* Hide Streamlit default menu */
     #MainMenu {visibility: hidden;}
     footer {visibility: hidden;}
-    
-    /* Main container */
     .block-container {padding-top: 1rem; padding-bottom: 1rem;}
-    
-    /* Hero Header */
     .hero {
         background: linear-gradient(135deg, #0F172A 0%, #1E3A8A 55%, #2563EB 100%);
         padding: 32px 36px; border-radius: 16px; color: white;
@@ -36,7 +31,6 @@ st.markdown("""
         padding: 5px 12px; border-radius: 999px; font-size: 12px; font-weight: 700;
         margin-top: 12px; margin-right: 6px;
     }
-    /* Status Cards */
     .kpi-card {
         background: white; border: 1px solid #E2E8F0; border-radius: 14px;
         padding: 16px 18px; box-shadow: 0 2px 10px rgba(0,0,0,0.04);
@@ -44,8 +38,6 @@ st.markdown("""
     .kpi-label {font-size: 12px; color: #64748B; font-weight: 700; text-transform: uppercase; letter-spacing: 0.6px;}
     .kpi-value {font-size: 26px; font-weight: 800; color: #0F172A; margin: 4px 0 0 0;}
     .kpi-sub {font-size: 12px; color: #94A3B8; margin-top: 2px;}
-    
-    /* App Cards */
     .app-card {
         background: white; border: 1px solid #E2E8F0; border-radius: 14px;
         padding: 18px; height: 100%;
@@ -62,8 +54,6 @@ st.markdown("""
     .tag-purple {background: #EDE9FE; color: #5B21B6;}
     .tag-red {background: #FEE2E2; color: #991B1B;}
     .tag-teal {background: #CCFBF1; color: #0F766E;}
-    
-    /* Footer */
     .footer {
         margin-top: 28px; padding: 18px 20px; border-radius: 12px;
         background: #F8FAFC; border: 1px solid #E2E8F0;
@@ -79,7 +69,7 @@ st.markdown("""
 if not check_password():
     st.stop()
 
-# --- 4. GLOBAL WELL (from utils) ---
+# --- 4. GLOBAL WELL ---
 active, GW, mode_chain = sidebar_global_well()
 
 # --- 5. HERO ---
@@ -99,7 +89,7 @@ st.markdown(f"""
 </div>
 """, unsafe_allow_html=True)
 
-# --- 6. KPI CARDS - Well Summary ---
+# --- 6. KPI CARDS ---
 pi_val = GW.get('PI', '-')
 q_test = GW.get('Q_test', '-')
 pr_val = GW.get('Pr', '-')
@@ -118,35 +108,34 @@ with c4:
 with c5:
     st.markdown(f'<div class="kpi-card"><div class="kpi-label">Water Cut</div><div class="kpi-value">{wc_val} %</div><div class="kpi-sub">WC</div></div>', unsafe_allow_html=True)
 
-# Warning if data missing
 if str(pi_val) in ['-', 'None', ''] or str(q_test) in ['-', 'None', '']:
-    st.warning("⚠️ بيانات البئر غير مكتملة. ارفع ملف Excel أو اختر بئر من القائمة الجانبية، أو اشتغل بوضع Single في كل تطبيق.")
+    st.warning("Well data is incomplete. Upload Excel file or select a well from the sidebar, or use Single Mode in each app.")
 else:
-    st.success(f"✅ Connected: Well = {active} | Mode = {mode_chain} | PI = {pi_val} | Q_test = {q_test}")
+    st.success(f"Connected: Well = {active} | Mode = {mode_chain} | PI = {pi_val} | Q_test = {q_test}")
 
-st.markdown("### 🗂️ Choose Module - اختر التطبيق")
-st.caption("كل تطبيق له مدخلاته المشتركة من البئر + مدخلاته الإضافية الخاصة به. اختر من القائمة اليسرى أو من الكروت بالأسفل.")
+st.markdown("### Choose Module")
+st.caption("Each app uses Common Well Inputs + its own App-Specific Inputs. Select from the left sidebar or the cards below.")
 
 # --- 7. APP CARDS ---
 r1c1, r1c2, r1c3 = st.columns(3)
 with r1c1:
-    st.markdown('<div class="app-card"><span class="app-tag tag-blue">01 • PERFORMANCE</span><h3>Z1 - Well Performance</h3><p>IPR Curve - Darcy فوق Pb / Vogel تحت Pb + Skin Tuning. نقطة البداية لكل بئر.</p></div>', unsafe_allow_html=True)
+    st.markdown('<div class="app-card"><span class="app-tag tag-blue">01 • PERFORMANCE</span><h3>Z1 - Well Performance</h3><p>IPR Curve - Darcy above Pb / Vogel below Pb + Skin Tuning. Starting point for every well.</p></div>', unsafe_allow_html=True)
 with r1c2:
-    st.markdown('<div class="app-card"><span class="app-tag tag-purple">02 • ADVANCED IPR</span><h3>Z2 - Advanced IPR</h3><p>Vogel المتقدم + مقارنة الموديلات + حساسية Pb و Skin على منحنى IPR.</p></div>', unsafe_allow_html=True)
+    st.markdown('<div class="app-card"><span class="app-tag tag-purple">02 • ADVANCED IPR</span><h3>Z2 - Advanced IPR</h3><p>Advanced Vogel + Model Comparison + Pb and Skin Sensitivity on IPR Curve.</p></div>', unsafe_allow_html=True)
 with r1c3:
-    st.markdown('<div class="app-card"><span class="app-tag tag-orange">03 • NODAL</span><h3>ZPro - Nodal Analysis</h3><p>تقاطع IPR مع VLP - نقطة التشغيل Operating Point + Sensitivity.</p></div>', unsafe_allow_html=True)
+    st.markdown('<div class="app-card"><span class="app-tag tag-orange">03 • NODAL</span><h3>ZPro - Nodal Analysis</h3><p>IPR vs VLP Intersection - Operating Point + Sensitivity Analysis.</p></div>', unsafe_allow_html=True)
 
 r2c1, r2c2, r2c3 = st.columns(3)
 with r2c1:
-    st.markdown('<div class="app-card"><span class="app-tag tag-teal">04 • ARTIFICIAL LIFT</span><h3>ZESP - ESP Design</h3><p>تصميم المضخة: TDH / Stages / Amps / Motor - إذا البئر يحتاج رفع صناعي.</p></div>', unsafe_allow_html=True)
+    st.markdown('<div class="app-card"><span class="app-tag tag-teal">04 • ARTIFICIAL LIFT</span><h3>ZESP - ESP Design</h3><p>ESP Design: TDH / Stages / Amps / Motor - If the well needs artificial lift.</p></div>', unsafe_allow_html=True)
 with r2c2:
-    st.markdown('<div class="app-card"><span class="app-tag tag-green">05 • FORECAST</span><h3>WellMind - DCA</h3><p>التنبؤ بالإنتاج - Arps + Chan + Breakthrough - ارفع ملف الإنتاج التاريخي.</p></div>', unsafe_allow_html=True)
+    st.markdown('<div class="app-card"><span class="app-tag tag-green">05 • FORECAST</span><h3>WellMind - DCA</h3><p>Production Forecast - Arps + Chan + Breakthrough - Upload historical production file.</p></div>', unsafe_allow_html=True)
 with r2c3:
-    st.markdown('<div class="app-card"><span class="app-tag tag-red">06 • ECONOMICS</span><h3>FieldSense - Workover</h3><p>Live vs Vogel - الجدوى الاقتصادية للـ Workover - هل يستاهل ولا لا؟</p></div>', unsafe_allow_html=True)
+    st.markdown('<div class="app-card"><span class="app-tag tag-red">06 • ECONOMICS</span><h3>FieldSense - Workover</h3><p>Live vs Vogel - Workover Economic Evaluation - Is it worth it or not?</p></div>', unsafe_allow_html=True)
 
 st.markdown("---")
-st.markdown("### 🤖 Assistant")
-st.info("**07 Assistant** - اسأل عن بئرك بالعربي أو الإنجليزي. المساعد يقرأ نتيجة كل التطبيقات ويعطيك توصية واحدة مترابطة، مو إجابة منفصلة لكل تطبيق.")
+st.markdown("### Assistant")
+st.info("07 Assistant - Ask about your well. The Assistant reads results from all apps and gives one integrated recommendation.")
 
 # --- 8. FOOTER - Contact ---
 st.markdown("""
@@ -156,7 +145,7 @@ st.markdown("""
     Ministry of Oil & Minerals - Yemen
   </div>
   <div style="text-align:right;">
-    📧 للتواصل: <a href="mailto:arzaq.altairy@gmail.com">arzaq.altairy@gmail.com</a><br>
+    Contact: <a href="mailto:arzaq.altairy@gmail.com">arzaq.altairy@gmail.com</a><br>
     <span style="color:#94A3B8;">© 2026 Eng. Arzaq Al-Tairy - All Rights Reserved</span>
   </div>
 </div>
