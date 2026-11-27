@@ -106,7 +106,8 @@ with st.sidebar:
     motor_pf = st.number_input("Power Factor", value=0.85, step=0.01, key="esp_pf")
     st.caption("By Arzaq Altairy")
 
-Pwf_design = float(vogel_pwf(Pr, Pb, PI_used, Q_design)) if Q_design > 0 else float(Pr))
+# FIXED v8.1: removed extra ) at end - this was the SyntaxError
+Pwf_design = float(vogel_pwf(Pr, Pb, PI_used, Q_design)) if Q_design > 0 else float(Pr)
 depth_perf = Depth
 delta_depth = max(0.0, depth_perf - pump_depth)
 fw = max(0.0, min(1.0, WC / 100.0))
