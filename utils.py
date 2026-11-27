@@ -1,12 +1,11 @@
-# utils.py - Z-PETROL v7 | Sidebar + Auth + Global Well + Chain - CLEAN v7.6.2
+# utils.py - Z-PETROL v8.0 FINAL - LOCKED | Sidebar + Auth + Global Well + Chain
 # CLEAN RULES:
 # 1. No reports.py. Single report = download_report() here.
-# 2. Input table = TRUE inputs only. No Bo / mu / PI in Input. Bo/mu/PI are Results (PVT / Tuning).
+# 2. Input table = TRUE inputs only. No Bo / mu / PI in Input.
 # 3. download_report() = Display only. It NEVER calculates PI. It reads results_dict.
 # 4. PI priority: PI_Tuned > PI_Used > PI. Never first key starting with "pi".
-# 5. v7.6: Chart = PROSPER-Style, Y inverted (0 top, Pr bottom). PVT in 1.5 section. Diagnosis in section 4.
-# 6. v7.6.1 FIX: Qb unit = STB/D. Efficiency = 1 decimal. Regime duplicate removed. Skin footer = 1 decimal.
-# 7. v7.6.2 FIX: _clean_value no longer truncates "- Undersaturated". FlowRegime formula = Pr vs Pb. Footer Skin = 2 decimals like RESULTS. Chart xmax step = 500.
+# 5. Chart = PROSPER-Style, Y inverted (0 top, Pr bottom). PVT in 1.5 section. Diagnosis in section 4.
+# 6. v8.0 FIX: Tuning_Status mapped. Chart accepts Q-first df_curve [Q, Pwf].
 import streamlit as st
 import pandas as pd
 
@@ -41,7 +40,7 @@ def check_password():
     <div style="background: linear-gradient(135deg,#0F172A 0%,#1E3A8A 55%,#2563EB 100%); padding:28px 24px 22px 24px; border-radius:16px 16px 0 0; color:white; text-align:center; box-shadow: 0 12px 32px rgba(15,23,42,0.30); margin-top: 18px;">
       <div style="font-size:12px; letter-spacing:2.5px; opacity:0.75; font-weight:700;">MINISTRY OF OIL & MINERALS • YEMEN</div>
       <div style="font-size:52px; margin: 10px 0 0 0;">🛢️</div>
-      <h1 style="margin:4px 0 0 0; font-size:34px; line-height:1.1;">Z-PETROL <span style="color:#FBBF24;">v7</span></h1>
+      <h1 style="margin:4px 0 0 0; font-size:34px; line-height:1.1;">Z-PETROL <span style="color:#FBBF24;">v8</span></h1>
       <p style="margin:8px 0 0 0; opacity:0.88; font-size:14.5px;">Nodal • IPR • ESP • DCA • Monitoring</p>
       <div style="margin-top:14px; display:inline-block; background:rgba(255,255,255,0.14); padding:5px 12px; border-radius:20px; font-size:12.5px;">● Secure Access • Eng. Arzaq Al-Tairy</div>
     </div>
@@ -56,7 +55,7 @@ def check_password():
     with c1:
         login = st.button("Login →", type="primary", use_container_width=True, key="login_btn")
     with c2:
-        st.markdown('<div style="font-size:12.5px; color:#94A3B8; padding-top:10px; text-align:right;">v7.0.0 • 2026</div>', unsafe_allow_html=True)
+        st.markdown('<div style="font-size:12.5px; color:#94A3B8; padding-top:10px; text-align:right;">v8.0.0 • 2026</div>', unsafe_allow_html=True)
     st.markdown("</div>", unsafe_allow_html=True)
     st.markdown("""
     <div style="text-align:center; margin-top:16px; font-size:12.5px; color:#94A3B8; line-height:1.6;">
@@ -113,7 +112,7 @@ def sidebar_global_well():
         validate_well_inputs = None
         get_model_recommendation = None
     with st.sidebar:
-        st.markdown("### Z-PETROL v7")
+        st.markdown("### Z-PETROL v8")
         st.caption("Global Well Library")
         mode_chain = st.radio("Well Mode", ["Global Well (Excel / Manual)", "Single Mode (Per-App Input)"], index=0, key="well_mode", help="Global: One well feeds all apps. Single: Each app has its own inputs.")
         st.markdown("---")
@@ -217,12 +216,6 @@ def sidebar_global_well():
         st.caption(f"Pr {GW['Pr']:.0f} | Q_test {GW['Q_test']:.0f} | PI {GW['PI']:.2f} | Pb {GW['Pb']:.0f}")
     return active, GW, mode_chain
 
-# --- PROFESSIONAL A4 REPORT - v7.6.2 - PROSPER Chart + Clean Sections ---
-# v7.6.2 FIXES over v7.6.1:
-# 1. _clean_value/_clean_label: Only truncate if len > 80. Keeps "- Undersaturated" / "- Saturated".
-# 2. FlowRegime formula = "Pr vs Pb - Reservoir Regime" (was "Pwf vs Pb").
-# 3. Footer Skin = 2 decimals, like RESULTS (was 1 decimal -> 2.2 vs 2.25 mismatch).
-# 4. Chart xmax step = 500 (was 5000). AOF 2339 -> xmax 2500, not 5000 empty half.
 def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=None):
     from datetime import datetime
     import html as _html
@@ -246,7 +239,6 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
     _skin_live = _find_by_priority(["skintuned", "skintunedfromtest", "skin"])
     _t_live = _find_by_priority(["tresf", "tres", "t"])
 
-    # --- Split results: PVT vs RESULTS vs DIAGNOSIS - display only, no calculation ---
     PVT_KEYS = {"bo", "boatpwf", "boatpwftest", "muo", "muoatpwf", "muoatpwftest", "mu", "muatpwftest", "rs", "rsatpwf", "rsatpwftest", "z", "zatpwf", "zatpwftest", "zfactor", "bg", "bgatpwf"}
     DIAG_KEYS = {"status", "severity", "diagnosis", "action", "recommendation", "gashandling", "anomaly"}
     pvt_items = []
@@ -266,7 +258,6 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
         for k, v in diagnosis.items():
             diag_items[_norm(k)] = v
 
-    # --- v7.6.1: Drop duplicate Regime if Flow_Regime exists ---
     _norm_keys = [_norm(k) for k, _ in result_items]
     if "flowregime" in _norm_keys and "regime" in _norm_keys:
         result_items = [(k, v) for k, v in result_items if _norm(k) != "regime"]
@@ -290,6 +281,7 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
             "skintuned": ("-", "Tuned Skin from Test"), "skin": ("-", "Skin Factor S"), "s": ("-", "Skin Factor S"),
             "efficiency": ("%", "Q / AOF * 100"), "wellefficiency": ("%", "Q / AOF * 100"),
             "flowregime": ("-", "Pr vs Pb - Reservoir Regime"), "regime": ("-", "Pr vs Pb - Reservoir Regime"),
+            "tuningstatus": ("-", "Tuning: Skin Only - PROSPER"), "tunedbyskin": ("-", "Tuning: Skin Only - PROSPER"),
             "tdh": ("ft", "Total Dynamic Head"), "stages": ("-", "TDH / Head per Stage"), "amps": ("A", "Motor Current"), "hp": ("HP", "Motor Power"),
             "npv": ("USD", "Net Present Value"), "payout": ("months", "Payback Period"),
         }
@@ -306,7 +298,6 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
             return "Tuned by Skin"
         if s.upper().startswith("TUNED_BY"):
             return "Tuned by " + s.split("_", 2)[-1].replace("_", " ").title()
-        # v7.6.2 FIX: Only truncate if > 80 chars. Keeps "- Undersaturated".
         if "Darcy + Vogel (Composite)" in s and len(s) > 80:
             return "Darcy + Vogel (Composite)"
         return s.replace("_", " ")
@@ -315,14 +306,11 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
         if isinstance(v, str):
             if v.strip().upper() == "TUNED_BY_SKIN":
                 return "Tuned by Skin"
-            # v7.6.2 FIX: Only truncate if > 80 chars. Old bug cut at 35 and removed "- Undersaturated".
             if "Darcy + Vogel (Composite)" in v and len(v) > 80:
                 return "Darcy + Vogel (Composite)"
         return v
 
     def _fmt(v, key=None):
-        # v7.6.1: Formatting by key, not one rule for all.
-        # Efficiency -> 1 decimal, T_res -> 0 decimal, Skin -> 2 decimals.
         try:
             f = float(v)
             nk = str(key or "").lower().replace(" ", "").replace("_", "")
@@ -340,7 +328,6 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
         except Exception:
             return str(v)
 
-    # --- 1. INPUT - TRUE inputs only, 6 rows. No Bo / mu / PI here. ---
     input_pairs = [
         ("Reservoir Pressure Pr", f"{_fmt(GW.get('Pr','-'))} psi", "Bubble Point Pb", f"{_fmt(GW.get('Pb','-'))} psi"),
         ("Bottom Hole Pressure Pwf", f"{_fmt(GW.get('Pwf','-'))} psi", "Flow Rate Q", f"{_fmt(GW.get('Q_test','-'))} STB/D"),
@@ -351,7 +338,6 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
     ]
     input_html = "".join([f"<tr><td>{a1}</td><td><b>{v1}</b></td><td>{a2}</td><td><b>{v2}</b></td></tr>" for a1, v1, a2, v2 in input_pairs])
 
-    # --- 1.5 PVT - only if page sent PVT keys ---
     pvt_html = ""
     if pvt_items:
         rows = ""
@@ -366,7 +352,6 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
                 rows += f"<tr><td>{_html.escape(_clean_label(left[0]))}</td><td><b>{_fmt(_clean_value(left[0], left[1]), key=left[0])} {lu}</b></td><td></td><td></td></tr>"
         pvt_html = f'<div class="sec-title">1.5 PVT AT Pwf - Vasquez-Beggs + DAK</div><table><tr><th>Property</th><th>Value</th><th>Property</th><th>Value</th></tr>{rows}</table>'
 
-    # --- 2. RESULTS - as sent by page ---
     result_html = ""
     for k, v in result_items:
         unit, formula = _lookup(k)
@@ -380,7 +365,6 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
                 unit = "-"
         result_html += f"<tr><td>{_html.escape(_clean_label(k))}</td><td><b>{disp_v_str}</b></td><td>{unit}</td><td>{formula}</td></tr>"
 
-    # --- 3. CHART - PROSPER-Style, Y INVERTED (0 top, Pr bottom) ---
     chart_html = ""
     try:
         df_curve = pd.DataFrame(df_curve).copy()
@@ -395,10 +379,11 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
             if q_col is None:
                 q_col = cols[0]
             df_curve = df_curve[df_curve[q_col].astype(float) > 0].reset_index(drop=True)
-            if "pwf" in str(cols[0]).lower() and "q" in str(cols[1]).lower():
-                x_col, y_cols = cols[1], [cols[0]]
-            else:
+            # v8.0: Q-first df_curve [Q, Pwf] -> x=Q, y=Pwf. Old Pwf-first also supported.
+            if "q" in str(cols[0]).lower():
                 x_col, y_cols = cols[0], cols[1:]
+            else:
+                x_col, y_cols = cols[1], [cols[0]]
             series = []
             for y_col in y_cols:
                 series.append((str(y_col), df_curve[x_col].astype(float).tolist(), df_curve[y_col].astype(float).tolist()))
@@ -426,7 +411,6 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
                 all_x.append(qt); all_y.append(pt)
             if all_x and all_y and max(all_x) > 0 and max(all_y) > 0:
                 W, H, L, R, T, B = 620, 280, 50, 10, 22, 32
-                # v7.6.2: xmax step 500 (was 5000). AOF 2339 -> xmax 2500.
                 xmax = _math.ceil(max(all_x) / 500.0) * 500.0
                 _ymax_raw = max(float(GW.get("Pr", max(all_y))), max(all_y))
                 ymax = _math.ceil(_ymax_raw / 1000.0) * 1000.0
@@ -483,7 +467,6 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
     except Exception:
         chart_html = ""
 
-    # --- 4. DIAGNOSIS - only if page sends it ---
     diag_html = ""
     if diag_items:
         stt = diag_items.get("status", diag_items.get("diagnosis", "OK"))
@@ -505,14 +488,12 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
         if _skin_live is not None:
             s_tuned = float(_skin_live)
             if abs(s_tuned - s_orig) >= 3:
-                # v7.6.2: 2 decimals, like RESULTS
                 skin_note = f'<div style="font-size:8.5px; color:#DC2626; text-align:center; margin-top:6px; font-weight:700;">Note: Skin changed from Initial {s_orig:.2f} to Tuned {s_tuned:.2f} (Δ {s_tuned-s_orig:.2f}) to match test - Verify kh / test validity.</div>'
     except Exception:
         skin_note = ""
     now_str = datetime.now().strftime('%Y-%m-%d %H:%M')
-    title_map = {"Z1": "Z1 - Well Performance v7 - Professional Report", "Z2": "Z2 - Advanced IPR v7 - Professional Report", "ZPro": "ZPro - Nodal Analysis v7 - Professional Report", "ZESP": "ZESP - ESP Design v7 - Professional Report", "WellMind": "WellMind - DCA Forecast v7 - Professional Report", "FieldSense": "FieldSense - Workover Economics v7 - Professional Report"}
+    title_map = {"Z1": "Z1 - Well Performance v8 - Professional Report", "Z2": "Z2 - Advanced IPR v8 - Professional Report", "ZPro": "ZPro - Nodal Analysis v8 - Professional Report", "ZESP": "ZESP - ESP Design v8 - Professional Report", "WellMind": "WellMind - DCA Forecast v8 - Professional Report", "FieldSense": "FieldSense - Workover Economics v8 - Professional Report"}
     report_title = title_map.get(str(page_name).split("_")[0], f"{page_name} - Professional Report")
-    # v7.6.2: Footer Skin 2 decimals, like RESULTS
     _footer_skin = f"{float(_skin_live):.2f} (Tuned)" if _skin_live is not None else f"{GW.get('S','-')} (Initial)"
     html_report = f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{report_title} - {well_name}</title>
 <style>@page {{ size: A4; margin: 12mm; }} * {{ box-sizing: border-box; }} body {{ font-family: Arial, Helvetica, sans-serif; margin:0; background:#E5E7EB; color:#000; }} .page {{ width: 210mm; min-height: 297mm; margin: 0 auto; background:white; padding: 14mm 12mm 10mm 12mm; }} .top-title {{ text-align:center; font-size:14px; font-weight:800; color:#1E3A8A; margin:0; }} .top-sub {{ text-align:center; font-size:8.5px; color:#475569; margin:3px 0 8px 0; border-bottom:2.5px solid #1E3A8A; padding-bottom:6px; }} .sec-title {{ background:#1E3A8A; color:white; font-size:11px; font-weight:800; padding:5px 8px; margin:10px 0 0 0; }} table {{ width:100%; border-collapse:collapse; font-size:9.5px; }} td, th {{ border:1px solid #94A3B8; padding:4px 5px; text-align:left; }} th {{ background:#DBEAFE; color:#0F172A; font-size:9px; }} td b {{ font-weight:700; }} .foot {{ border-top:1px solid #0F172A; margin-top:10px; padding-top:5px; font-size:8px; color:#475569; text-align:center; }} .foot2 {{ font-size:8px; color:#94A3B8; text-align:center; margin-top:2px; }} @media print {{ body {{ background:white; }} .page {{ width:auto; min-height:auto; padding:0; }} }} @media(max-width:700px) {{ .page {{ width:100%; padding:12px; }} }}</style></head><body><div class="page">
