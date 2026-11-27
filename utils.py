@@ -1,8 +1,10 @@
-# utils.py - Z-PETROL v7 | Sidebar + Auth + Global Well + Chain - FIXED v7.2
-# FIX v7.4: download_report = Professional A4 Report like Z1 v3.1 screenshot - 1 page, print-ready
-# FIX v7.4.2: Removed Value:Hugin, Test label below point, Skin note auto
-# FIX v7.4.3: Operating Point ONLY in ZPro/Nodal - No session_state read in Z1/Z2/ZESP/WellMind/FieldSense
-# FIX v7.4.4: PDF = Live Screen. results_dict (Chain, 1.20) overrides GW (stale, 1.12). Chart hides Q=0.
+# utils.py - Z-PETROL v7 | Sidebar + Auth + Global Well + Chain - CLEAN v7.6
+# CLEAN RULES:
+# 1. No reports.py. Single report = download_report() here.
+# 2. Input table = TRUE inputs only. No Bo / mu / PI in Input. Bo/mu/PI are Results (PVT / Tuning).
+# 3. download_report() = Display only. It NEVER calculates PI. It reads results_dict.
+# 4. PI priority: PI_Tuned > PI_Used > PI. Never first key starting with "pi".
+# 5. v7.6: Chart = PROSPER-Style, Y inverted (0 top, Pr bottom). PVT in 1.5 section. Diagnosis in section 4.
 import streamlit as st
 import pandas as pd
 
@@ -213,112 +215,75 @@ def sidebar_global_well():
         st.caption(f"Pr {GW['Pr']:.0f} | Q_test {GW['Q_test']:.0f} | PI {GW['PI']:.2f} | Pb {GW['Pb']:.0f}")
     return active, GW, mode_chain
 
-# --- PROFESSIONAL A4 REPORT - FIXED v7.4.4 - PDF = Live Screen ---
-# FIX v7.4.4: results_dict (Chain, live) is source of truth. GW is stale initial input.
-# Old bug: Input table + Chart read GW['PI']=1.12, Results read results=1.20 -> PDF showed both.
-# New: GW_eff = GW overridden by results_dict. One PI everywhere. Chart hides Q=0.
-def download_report(well_name, page_name, GW, results_dict, df_curve):
+# --- PROFESSIONAL A4 REPORT - v7.6 - PROSPER Chart + Clean Sections ---
+# v7.6 changes ONLY in download_report():
+# 1. Chart = PROSPER-Style, Y inverted (0 top, Pr bottom) like v3.1 screenshot. Curve goes UP as Q increases.
+# 2. PVT split out of Results into 1.5 PVT section. Input = true inputs only.
+# 3. Diagnosis / Anomaly = separate section 4, only if page sends it. No other change.
+# Signature UNCHANGED: download_report(well_name, page_name, GW, results_dict, df_curve)
+# diagnosis is optional, so old 6 pages keep working with 5 args.
+def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=None):
     from datetime import datetime
     import html as _html
-    # --- FIX v7.4.4 START: Build GW_eff from live results ---
-    GW_eff = dict(GW) if isinstance(GW, dict) else {}
-    def _find_result(*names):
-        for k, v in (results_dict or {}).items():
-            kl = str(k).lower().replace(" ", "").replace("_", "").replace("-", "")
-            for n in names:
-                if kl == n or kl.startswith(n):
-                    try:
-                        return float(v)
-                    except Exception:
-                        return v
+    import math as _math
+    results_dict = results_dict or {}
+
+    def _norm(k):
+        return str(k).lower().replace(" ", "").replace("_", "").replace("-", "")
+
+    def _find_by_priority(priority_list):
+        norm_map = {_norm(k): k for k in results_dict.keys()}
+        for want in priority_list:
+            if want in norm_map:
+                try:
+                    return float(results_dict[norm_map[want]])
+                except Exception:
+                    return results_dict[norm_map[want]]
         return None
-    _pi = _find_result("pifromz1", "piused", "pituned", "pi")
-    if _pi is not None:
-        try:
-            GW_eff["PI"] = float(_pi)
-        except Exception:
-            pass
-    _tres = _find_result("tresf", "tres")
-    if _tres is not None:
-        try:
-            GW_eff["T_F"] = float(_tres)
-        except Exception:
-            pass
-    _skin = _find_result("skintuned", "skin")
-    if _skin is not None:
-        try:
-            GW_eff["S"] = float(_skin)
-        except Exception:
-            pass
-    # From now on, use GW_eff as GW
-    GW = GW_eff
-    # --- FIX v7.4.4: Chart hides Q=0 Static point, SAME as Z2/ZPro v7.4.5 ---
-    try:
-        df_curve = pd.DataFrame(df_curve).copy()
-        q_col = None
-        for c in df_curve.columns:
-            cl = str(c).lower()
-            if ("q" in cl) and ("test" not in cl) and ("pwf" not in cl):
-                q_col = c
-                break
-        if q_col is not None:
-            df_curve = df_curve[df_curve[q_col].astype(float) > 0].reset_index(drop=True)
-    except Exception:
-        pass
-    # --- FIX v7.4.4 END ---
+
+    _pi_live = _find_by_priority(["pituned", "piused", "pifromz1", "pi"])
+    _skin_live = _find_by_priority(["skintuned", "skintunedfromtest", "skin"])
+    _t_live = _find_by_priority(["tresf", "tres", "t"])
+
+    # --- Split results: PVT vs RESULTS vs DIAGNOSIS - display only, no calculation ---
+    PVT_KEYS = {"bo", "boatpwf", "boatpwftest", "muo", "muoatpwf", "muoatpwftest", "mu", "muatpwftest", "rs", "rsatpwf", "rsatpwftest", "z", "zatpwf", "zatpwftest", "zfactor", "bg", "bgatpwf"}
+    DIAG_KEYS = {"status", "severity", "diagnosis", "action", "recommendation", "gashandling", "anomaly"}
+    pvt_items = []
+    result_items = []
+    diag_items = {}
+    for k, v in results_dict.items():
+        nk = _norm(k)
+        if nk in DIAG_KEYS:
+            diag_items[nk] = v
+        elif nk in PVT_KEYS:
+            pvt_items.append((k, v))
+        elif nk in ("rerw", "rerw2000", "re/rw"):
+            continue
+        else:
+            result_items.append((k, v))
+    if isinstance(diagnosis, dict):
+        for k, v in diagnosis.items():
+            diag_items[_norm(k)] = v
+
     def _lookup(key):
-        raw = str(key).strip()
-        k = raw.lower().replace(" ", "").replace("_", "").replace("-", "")
+        k = _norm(key)
         exact = {
-            "boatpwftest": ("RB/STB", "Vasquez-Beggs Bo at Pwf"),
-            "boatpwf": ("RB/STB", "Vasquez-Beggs Bo at Pwf"),
-            "bo": ("RB/STB", "Vasquez-Beggs"),
-            "muoatpwftest": ("cp", "Vasquez-Beggs mu_o at Pwf"),
-            "muoatpwf": ("cp", "Vasquez-Beggs mu_o at Pwf"),
-            "muo": ("cp", "Vasquez-Beggs"),
-            "mu": ("cp", "Vasquez-Beggs"),
-            "muatpwftest": ("cp", "Vasquez-Beggs mu at Pwf"),
-            "rsatpwftest": ("scf/stb", "Vasquez-Beggs Rs at Pwf"),
-            "rsatpwf": ("scf/stb", "Vasquez-Beggs Rs at Pwf"),
-            "rs": ("scf/stb", "Vasquez-Beggs"),
-            "zatpwftest": ("-", "DAK Z-factor at Pwf"),
-            "zatpwf": ("-", "DAK Z-factor at Pwf"),
-            "z": ("-", "DAK Z-factor"),
-            "zfactor": ("-", "DAK Z-factor"),
-            "tresf": ("F", "Reservoir Temperature"),
-            "tres": ("F", "Reservoir Temperature"),
-            "t": ("F", "Reservoir Temperature"),
-            "rerw": ("-", "Drainage Ratio re/rw"),
-            "rerw2000": ("-", "Drainage Ratio re/rw"),
-            "pi": ("STB/D/psi", "kh / [141.2*Bo*mu*(ln(re/rw)-0.75+S)]"),
-            "pidarcy": ("STB/D/psi", "kh / [141.2*Bo*mu*(ln(re/rw)-0.75+S)]"),
-            "piused": ("STB/D/psi", "Tuned PI - Skin Only"),
-            "pituned": ("STB/D/psi", "Tuned PI - Skin Only"),
-            "aof": ("STB/D", "Vogel Q at Pwf=0"),
-            "qtest": ("STB/D", "Measured Test Rate"),
-            "qo": ("STB/D", "Oil Rate"),
-            "qmax": ("STB/D", "Vogel AOF"),
-            "qoperating": ("STB/D", "IPR ∩ VLP Intersection"),
-            "qnodal": ("STB/D", "IPR ∩ VLP Intersection"),
-            "pwfoperating": ("psi", "IPR ∩ VLP"),
-            "pwfnodal": ("psi", "IPR ∩ VLP"),
-            "pwf": ("psi", "Flowing Bottomhole Pressure"),
-            "pr": ("psi", "Reservoir Pressure"),
-            "pb": ("psi", "Bubble Point Pressure"),
-            "drawdown": ("psi", "Pr - Pwf"),
-            "skintuned": ("-", "Tuned Skin from Test"),
-            "skin": ("-", "Skin Factor S"),
-            "s": ("-", "Skin Factor S"),
-            "efficiency": ("%", "Q / AOF * 100"),
-            "wellefficiency": ("%", "Q / AOF * 100"),
-            "flowregime": ("-", "Pwf vs Pb"),
-            "regime": ("-", "Pwf vs Pb"),
-            "tdh": ("ft", "Total Dynamic Head"),
-            "stages": ("-", "TDH / Head per Stage"),
-            "amps": ("A", "Motor Current"),
-            "hp": ("HP", "Motor Power"),
-            "npv": ("USD", "Net Present Value"),
-            "payout": ("months", "Payback Period"),
+            "boatpwftest": ("RB/STB", "Vasquez-Beggs Bo at Pwf"), "boatpwf": ("RB/STB", "Vasquez-Beggs Bo at Pwf"),
+            "bo": ("RB/STB", "Vasquez-Beggs"), "muoatpwftest": ("cp", "Vasquez-Beggs mu_o at Pwf"),
+            "muoatpwf": ("cp", "Vasquez-Beggs mu_o at Pwf"), "muo": ("cp", "Vasquez-Beggs"), "mu": ("cp", "Vasquez-Beggs"),
+            "rsatpwftest": ("scf/stb", "Vasquez-Beggs Rs at Pwf"), "rsatpwf": ("scf/stb", "Vasquez-Beggs Rs at Pwf"), "rs": ("scf/stb", "Vasquez-Beggs"),
+            "zatpwftest": ("-", "DAK Z-factor at Pwf"), "zatpwf": ("-", "DAK Z-factor at Pwf"), "z": ("-", "DAK Z-factor"), "zfactor": ("-", "DAK Z-factor"),
+            "tresf": ("F", "Reservoir Temperature"), "tres": ("F", "Reservoir Temperature"), "t": ("F", "Reservoir Temperature"),
+            "pi": ("STB/D/psi", "kh / [141.2*Bo*mu*(ln(re/rw)-0.75+S)]"), "pidarcy": ("STB/D/psi", "kh / [141.2*Bo*mu*(ln(re/rw)-0.75+S)]"),
+            "piused": ("STB/D/psi", "Tuned PI - Skin Only"), "pituned": ("STB/D/psi", "Tuned PI - Skin Only"),
+            "aof": ("STB/D", "Vogel Q at Pwf=0"), "qtest": ("STB/D", "Measured Test Rate"), "qo": ("STB/D", "Oil Rate"), "qmax": ("STB/D", "Vogel AOF"),
+            "qoperating": ("STB/D", "IPR ∩ VLP Intersection"), "qnodal": ("STB/D", "IPR ∩ VLP Intersection"),
+            "pwfoperating": ("psi", "IPR ∩ VLP"), "pwfnodal": ("psi", "IPR ∩ VLP"), "pwf": ("psi", "Flowing Bottomhole Pressure"),
+            "pr": ("psi", "Reservoir Pressure"), "pb": ("psi", "Bubble Point Pressure"), "drawdown": ("psi", "Pr - Pwf"),
+            "skintuned": ("-", "Tuned Skin from Test"), "skin": ("-", "Skin Factor S"), "s": ("-", "Skin Factor S"),
+            "efficiency": ("%", "Q / AOF * 100"), "wellefficiency": ("%", "Q / AOF * 100"), "flowregime": ("-", "Pwf vs Pb"), "regime": ("-", "Pwf vs Pb"),
+            "tdh": ("ft", "Total Dynamic Head"), "stages": ("-", "TDH / Head per Stage"), "amps": ("A", "Motor Current"), "hp": ("HP", "Motor Power"),
+            "npv": ("USD", "Net Present Value"), "payout": ("months", "Payback Period"),
         }
         if k in exact:
             return exact[k]
@@ -326,22 +291,17 @@ def download_report(well_name, page_name, GW, results_dict, df_curve):
             if kk in k and len(kk) >= 3:
                 return exact[kk]
         return ("-", "-")
+
     def _clean_label(k):
         s = str(k).strip()
-        mapping = {
-            "TUNED_BY_SKIN": "Tuned by Skin",
-            "Tuned_By_Skin": "Tuned by Skin",
-            "NOT_TUNED": "Not Tuned",
-            "Darcy + Vogel (Composite) - Use Darcy above Pb, Vogel below Pb": "Darcy + Vogel (Composite)",
-            "Darcy + Vogel (Composite) - Use Darcy above Pb, Vogel below": "Darcy + Vogel (Composite)",
-        }
-        if s in mapping:
-            return mapping[s]
+        if s in ("TUNED_BY_SKIN", "Tuned_By_Skin"):
+            return "Tuned by Skin"
         if s.upper().startswith("TUNED_BY"):
             return "Tuned by " + s.split("_", 2)[-1].replace("_", " ").title()
         if "Darcy + Vogel (Composite)" in s:
             return "Darcy + Vogel (Composite)"
         return s.replace("_", " ")
+
     def _clean_value(k, v):
         if isinstance(v, str):
             if v.strip().upper() == "TUNED_BY_SKIN":
@@ -349,6 +309,7 @@ def download_report(well_name, page_name, GW, results_dict, df_curve):
             if "Darcy + Vogel (Composite)" in v and len(v) > 35:
                 return "Darcy + Vogel (Composite)"
         return v
+
     def _fmt(v):
         try:
             f = float(v)
@@ -359,24 +320,36 @@ def download_report(well_name, page_name, GW, results_dict, df_curve):
             return f"{f:,.4f}".rstrip("0").rstrip(".") if "." in f"{f:,.4f}" else f"{f:,.2f}"
         except Exception:
             return str(v)
+
+    # --- 1. INPUT - TRUE inputs only, 6 rows ---
     input_pairs = [
         ("Reservoir Pressure Pr", f"{_fmt(GW.get('Pr','-'))} psi", "Bubble Point Pb", f"{_fmt(GW.get('Pb','-'))} psi"),
         ("Bottom Hole Pressure Pwf", f"{_fmt(GW.get('Pwf','-'))} psi", "Flow Rate Q", f"{_fmt(GW.get('Q_test','-'))} STB/D"),
-        ("Permeability-Thickness kh", f"{_fmt(GW.get('kh','-'))} mD-ft", "Skin Factor S", f"{_fmt(GW.get('S','-'))}"),
-        ("Viscosity mu (PVT)", f"{_fmt(GW.get('mu_o','-'))} cp", "Formation Volume Factor Bo (PVT)", f"{_fmt(GW.get('Bo','-'))} RB/STB"),
+        ("Permeability-Thickness kh", f"{_fmt(GW.get('kh','-'))} mD-ft", "Skin Factor S (Initial)", f"{_fmt(GW.get('S','-'))}"),
         ("Drainage Ratio re/rw", f"{_fmt(GW.get('re_rw','-'))}", "Wellbore Radius rw", "0.30 ft"),
         ("API Gravity", f"{_fmt(GW.get('API','-'))}", "Water Cut", f"{_fmt(GW.get('WC','-'))} %"),
         ("GOR", f"{_fmt(GW.get('GOR','-'))} scf/stb", "Depth", f"{_fmt(GW.get('Depth','-'))} ft"),
-        ("Mode", "Chain", "Tuning", "Skin Only"),
     ]
-    input_html = ""
-    for a1, v1, a2, v2 in input_pairs:
-        input_html += f"<tr><td>{a1}</td><td><b>{v1}</b></td><td>{a2}</td><td><b>{v2}</b></td></tr>"
+    input_html = "".join([f"<tr><td>{a1}</td><td><b>{v1}</b></td><td>{a2}</td><td><b>{v2}</b></td></tr>" for a1, v1, a2, v2 in input_pairs])
+
+    # --- 1.5 PVT - only if page sent PVT keys ---
+    pvt_html = ""
+    if pvt_items:
+        rows = ""
+        for i in range(0, len(pvt_items), 2):
+            left = pvt_items[i]
+            right = pvt_items[i+1] if i+1 < len(pvt_items) else (None, None)
+            lu, lf = _lookup(left[0])
+            if right[0] is not None:
+                ru, rf = _lookup(right[0])
+                rows += f"<tr><td>{_html.escape(_clean_label(left[0]))}</td><td><b>{_fmt(_clean_value(left[0], left[1]))} {lu}</b></td><td>{_html.escape(_clean_label(right[0]))}</td><td><b>{_fmt(_clean_value(right[0], right[1]))} {ru}</b></td></tr>"
+            else:
+                rows += f"<tr><td>{_html.escape(_clean_label(left[0]))}</td><td><b>{_fmt(_clean_value(left[0], left[1]))} {lu}</b></td><td></td><td></td></tr>"
+        pvt_html = f'<div class="sec-title">1.5 PVT AT Pwf - Vasquez-Beggs + DAK</div><table><tr><th>Property</th><th>Value</th><th>Property</th><th>Value</th></tr>{rows}</table>'
+
+    # --- 2. RESULTS - as sent by page ---
     result_html = ""
-    for k, v in results_dict.items():
-        kl = str(k).lower().replace(" ", "").replace("_", "")
-        if kl in ("rerw", "rerw2000", "re/rw"):
-            continue
+    for k, v in result_items:
         unit, formula = _lookup(k)
         disp_v = _clean_value(k, v)
         try:
@@ -387,10 +360,22 @@ def download_report(well_name, page_name, GW, results_dict, df_curve):
             if unit in ("psi", "STB/D/psi", "STB/D", "%"):
                 unit = "-"
         result_html += f"<tr><td>{_html.escape(_clean_label(k))}</td><td><b>{disp_v_str}</b></td><td>{unit}</td><td>{formula}</td></tr>"
+
+    # --- 3. CHART - PROSPER-Style, Y INVERTED (0 top, Pr bottom) ---
     chart_html = ""
     try:
+        df_curve = pd.DataFrame(df_curve).copy()
         cols = list(df_curve.columns)
         if len(cols) >= 2:
+            q_col = None
+            for c in cols:
+                cl = str(c).lower()
+                if ("q" in cl) and ("test" not in cl) and ("pwf" not in cl):
+                    q_col = c
+                    break
+            if q_col is None:
+                q_col = cols[0]
+            df_curve = df_curve[df_curve[q_col].astype(float) > 0].reset_index(drop=True)
             if "pwf" in str(cols[0]).lower() and "q" in str(cols[1]).lower():
                 x_col, y_cols = cols[1], [cols[0]]
             else:
@@ -400,34 +385,33 @@ def download_report(well_name, page_name, GW, results_dict, df_curve):
                 series.append((str(y_col), df_curve[x_col].astype(float).tolist(), df_curve[y_col].astype(float).tolist()))
             op = None
             _pn = str(page_name).lower()
-            _is_nodal = ("zpro" in _pn) or ("nodal" in _pn)
-            if _is_nodal:
+            if ("zpro" in _pn) or ("nodal" in _pn):
                 try:
-                    # FIX v7.4.4: results_dict first (live), session_state second (may be stale)
                     q_op = results_dict.get("Q_nodal") or results_dict.get("Q_Nodal_bpd") or results_dict.get("Q_operating") or results_dict.get("Operating_Q") or results_dict.get("Q_op") or st.session_state.get("chain_Q_nodal")
                     p_op = results_dict.get("Pwf_nodal") or results_dict.get("Pwf_Nodal_psi") or results_dict.get("Pwf_operating") or results_dict.get("Operating_Pwf") or results_dict.get("Pwf_op") or st.session_state.get("chain_Pwf_nodal")
                     if q_op is not None and p_op is not None:
                         op = (float(q_op), float(p_op))
                 except Exception:
                     op = None
+            try:
+                qt, pt = float(GW.get("Q_test", 0)), float(GW.get("Pwf", 0))
+                if not (qt > 0 and pt > 0):
+                    qt, pt = None, None
+            except Exception:
+                qt, pt = None, None
             all_x = [x for _, xs, _ in series for x in xs]
             all_y = [y for _, _, ys in series for y in ys]
             if op:
                 all_x.append(op[0]); all_y.append(op[1])
-            try:
-                qt, pt = float(GW.get("Q_test", 0)), float(GW.get("Pwf", 0))
-                if qt > 0 and pt > 0:
-                    all_x.append(qt); all_y.append(pt)
-                else:
-                    qt, pt = None, None
-            except Exception:
-                qt, pt = None, None
+            if qt is not None:
+                all_x.append(qt); all_y.append(pt)
             if all_x and all_y and max(all_x) > 0 and max(all_y) > 0:
-                W, H, L, R, T, B = 620, 300, 50, 10, 18, 34
-                xmax = max(all_x)
-                ymax = max(all_y)
+                W, H, L, R, T, B = 620, 280, 50, 10, 22, 32
+                xmax = _math.ceil(max(all_x) / 5000.0) * 5000.0
+                _ymax_raw = max(float(GW.get("Pr", max(all_y))), max(all_y))
+                ymax = _math.ceil(_ymax_raw / 1000.0) * 1000.0
                 def X(x): return L + (x / xmax) * (W - L - R) if xmax else L
-                def Y(y): return (H - B) - (y / ymax) * (H - T - B) if ymax else H - B
+                def Y(y): return T + (y / ymax) * (H - T - B) if ymax else H - B
                 COLORS = ["#1E3A8A", "#DC2626", "#059669", "#D97706"]
                 polylines = ""
                 legend = ""
@@ -436,7 +420,8 @@ def download_report(well_name, page_name, GW, results_dict, df_curve):
                     pts = " ".join([f"{X(x):.1f},{Y(y):.1f}" for x, y in zip(xs, ys)])
                     dash = 'stroke-dasharray="6,4"' if "VLP" in name else ""
                     polylines += f'<polyline points="{pts}" fill="none" stroke="{col}" stroke-width="2.5" stroke-linejoin="round" {dash} />'
-                    legend += f'<span style="margin-right:10px; font-size:10px;"><span style="display:inline-block; width:14px; height:2px; background:{col}; vertical-align:middle;"></span> {_html.escape(name)}</span>'
+                    lbl = "IPR Curve - Darcy + Vogel" if (i == 0 and "VLP" not in name) else name
+                    legend += f'<span style="margin-right:10px; font-size:9px;"><span style="display:inline-block; width:14px; height:2px; background:{col}; vertical-align:middle;"></span> {_html.escape(lbl)}</span>'
                 pb_line = ""
                 try:
                     pb = float(GW.get("Pb", 0))
@@ -446,28 +431,28 @@ def download_report(well_name, page_name, GW, results_dict, df_curve):
                     pass
                 test_dot = ""
                 if qt is not None:
-                    lx = min(X(qt) + 8, W - R - 110)
-                    ly = Y(pt) + 18
-                    if ly > H - B - 4:
-                        ly = Y(pt) - 8
+                    lx = min(X(qt) + 8, W - R - 140)
+                    ly = Y(pt) - 8
+                    if ly < T + 6:
+                        ly = Y(pt) + 16
                     test_dot = f'<circle cx="{X(qt):.1f}" cy="{Y(pt):.1f}" r="4.5" fill="#DC2626" stroke="white" stroke-width="1.5" /><text x="{lx:.1f}" y="{ly:.1f}" font-size="9" fill="#DC2626">Test: Q={qt:,.0f}, Pwf={pt:,.0f}</text>'
                 op_dot = ""
                 if op:
                     op_dot = f'<circle cx="{X(op[0]):.1f}" cy="{Y(op[1]):.1f}" r="5.5" fill="#DC2626" stroke="white" stroke-width="1.5" /><text x="{X(op[0])+8:.1f}" y="{Y(op[1])-8:.1f}" font-size="9" fill="#DC2626" font-weight="700">Operating Point: Q={op[0]:,.0f}, Pwf={op[1]:,.0f}</text>'
                 grid = ""
                 for i in range(5):
-                    yy = (H - B) - (i/4)*(H-T-B)
-                    vv = (i/4)*ymax
+                    vv = (i / 4.0) * ymax
+                    yy = Y(vv)
                     grid += f'<line x1="{L}" y1="{yy:.1f}" x2="{W-R}" y2="{yy:.1f}" stroke="#E2E8F0" stroke-width="0.7" /><text x="{L-6}" y="{yy+3:.1f}" font-size="9" fill="#64748B" text-anchor="end">{vv:,.0f}</text>'
                 for i in range(5):
-                    xx = L + (i/4)*(W-L-R)
-                    vv = (i/4)*xmax
+                    vv = (i / 4.0) * xmax
+                    xx = X(vv)
                     grid += f'<line x1="{xx:.1f}" y1="{T}" x2="{xx:.1f}" y2="{H-B}" stroke="#E2E8F0" stroke-width="0.7" /><text x="{xx:.1f}" y="{H-B+14}" font-size="9" fill="#64748B" text-anchor="middle">{vv:,.0f}</text>'
                 chart_title = "Inflow Performance Relationship - IPR" if "Z" in str(page_name) or "IPR" in str(page_name) else f"Curve - {page_name}"
                 chart_html = f"""
                 <div class="sec-title">3. CHART</div>
                 <div style="text-align:center; font-size:11px; font-weight:700; margin:6px 0 4px 0;">{chart_title}</div>
-                <div style="text-align:left; font-size:10px; margin-bottom:4px;">{legend}</div>
+                <div style="text-align:left; font-size:9px; margin-bottom:4px;">{legend}</div>
                 <svg viewBox="0 0 {W} {H}" style="width:100%; height:auto; background:white;">
                   <rect x="{L}" y="{T}" width="{W-L-R}" height="{H-T-B}" fill="none" stroke="#0F172A" stroke-width="1" />
                   {grid}{polylines}{pb_line}{test_dot}{op_dot}
@@ -477,30 +462,49 @@ def download_report(well_name, page_name, GW, results_dict, df_curve):
                 """
     except Exception:
         chart_html = ""
+
+    # --- 4. DIAGNOSIS - only if page sends it ---
+    diag_html = ""
+    if diag_items:
+        stt = diag_items.get("status", diag_items.get("diagnosis", "OK"))
+        sev = diag_items.get("severity", "-")
+        diag = diag_items.get("diagnosis", "-")
+        act = diag_items.get("action", diag_items.get("recommendation", "-"))
+        gas = diag_items.get("gashandling", "")
+        diag_html = f"""
+        <div class="sec-title">4. ANOMALY &amp; GAS HANDLING</div>
+        <table><tr><th>Status</th><td><b>{_html.escape(str(stt))}</b></td><th>Severity</th><td><b>{_html.escape(str(sev))}</b></td></tr>
+        <tr><th>Diagnosis</th><td colspan="3">{_html.escape(str(diag))}</td></tr>
+        <tr><th>Action</th><td colspan="3">{_html.escape(str(act))}</td></tr>
+        {f'<tr><th>Gas Handling</th><td colspan="3">{_html.escape(str(gas))}</td></tr>' if gas else ''}
+        </table>"""
+
     skin_note = ""
     try:
         s_orig = float(GW.get('S', 0))
-        s_tuned = results_dict.get('Skin_Tuned', results_dict.get('Skin Tuned', None))
-        if s_tuned is not None:
-            s_tuned = float(s_tuned)
+        if _skin_live is not None:
+            s_tuned = float(_skin_live)
             if abs(s_tuned - s_orig) >= 3:
-                skin_note = f'<div style="font-size:8.5px; color:#DC2626; text-align:center; margin-top:6px; font-weight:700;">Note: Skin reduced from {s_orig:.1f} to {s_tuned:.1f} (Δ {s_tuned-s_orig:.1f}) to match test - Verify kh / test validity.</div>'
+                skin_note = f'<div style="font-size:8.5px; color:#DC2626; text-align:center; margin-top:6px; font-weight:700;">Note: Skin changed from Initial {s_orig:.1f} to Tuned {s_tuned:.1f} (Δ {s_tuned-s_orig:.1f}) to match test - Verify kh / test validity.</div>'
     except Exception:
         skin_note = ""
     now_str = datetime.now().strftime('%Y-%m-%d %H:%M')
     title_map = {"Z1": "Z1 - Well Performance v7 - Professional Report", "Z2": "Z2 - Advanced IPR v7 - Professional Report", "ZPro": "ZPro - Nodal Analysis v7 - Professional Report", "ZESP": "ZESP - ESP Design v7 - Professional Report", "WellMind": "WellMind - DCA Forecast v7 - Professional Report", "FieldSense": "FieldSense - Workover Economics v7 - Professional Report"}
     report_title = title_map.get(str(page_name).split("_")[0], f"{page_name} - Professional Report")
+    _footer_skin = f"{float(_skin_live):.1f} (Tuned)" if _skin_live is not None else f"{GW.get('S','-')} (Initial)"
     html_report = f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{report_title} - {well_name}</title>
 <style>@page {{ size: A4; margin: 12mm; }} * {{ box-sizing: border-box; }} body {{ font-family: Arial, Helvetica, sans-serif; margin:0; background:#E5E7EB; color:#000; }} .page {{ width: 210mm; min-height: 297mm; margin: 0 auto; background:white; padding: 14mm 12mm 10mm 12mm; }} .top-title {{ text-align:center; font-size:14px; font-weight:800; color:#1E3A8A; margin:0; }} .top-sub {{ text-align:center; font-size:8.5px; color:#475569; margin:3px 0 8px 0; border-bottom:2.5px solid #1E3A8A; padding-bottom:6px; }} .sec-title {{ background:#1E3A8A; color:white; font-size:11px; font-weight:800; padding:5px 8px; margin:10px 0 0 0; }} table {{ width:100%; border-collapse:collapse; font-size:9.5px; }} td, th {{ border:1px solid #94A3B8; padding:4px 5px; text-align:left; }} th {{ background:#DBEAFE; color:#0F172A; font-size:9px; }} td b {{ font-weight:700; }} .foot {{ border-top:1px solid #0F172A; margin-top:10px; padding-top:5px; font-size:8px; color:#475569; text-align:center; }} .foot2 {{ font-size:8px; color:#94A3B8; text-align:center; margin-top:2px; }} @media print {{ body {{ background:white; }} .page {{ width:auto; min-height:auto; padding:0; }} }} @media(max-width:700px) {{ .page {{ width:100%; padding:12px; }} }}</style></head><body><div class="page">
 <div class="top-title">{report_title}</div>
 <div class="top-sub">Generated: {now_str} &nbsp;|&nbsp; Darcy PI + Vogel IPR &nbsp;|&nbsp; PVT: Vasquez-Beggs &nbsp;|&nbsp; DAK &nbsp;|&nbsp; Well: {well_name} &nbsp;|&nbsp; Field: {GW.get('field','')}</div>
 <div class="sec-title">1. INPUT DATA</div>
 <table><tr><th>Parameter</th><th>Value</th><th>Parameter</th><th>Value</th></tr>{input_html}</table>
+{pvt_html}
 <div class="sec-title">2. RESULTS - Darcy PI + Vogel IPR</div>
 <table><tr><th>Calculated Parameter</th><th>Value</th><th>Unit</th><th>Formula / Reference</th></tr>{result_html}</table>
 {chart_html}
+{diag_html}
 {skin_note}
-<div class="foot">Darcy PI (pressure) &nbsp;|&nbsp; Vogel correction below Pb &nbsp;|&nbsp; PVT: Vasquez-Beggs &nbsp;|&nbsp; DAK &nbsp;|&nbsp; Skin: {GW.get('S','-')} &nbsp;|&nbsp; Tuning: Prosper Style</div>
+<div class="foot">Darcy PI (pressure) &nbsp;|&nbsp; Vogel correction below Pb &nbsp;|&nbsp; PVT: Vasquez-Beggs &nbsp;|&nbsp; DAK &nbsp;|&nbsp; Skin: {_footer_skin} &nbsp;|&nbsp; Tuning: Prosper Style</div>
 <div class="foot2">© 2026 Eng. Arzaq Al-Tairy &nbsp;|&nbsp; Z-PETROL Ecosystem &nbsp;|&nbsp; Ministry of Oil & Minerals - Yemen &nbsp;|&nbsp; Page 1 of 1</div>
 </div></body></html>"""
     c1, c2 = st.columns(2)
