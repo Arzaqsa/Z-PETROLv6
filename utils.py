@@ -1,4 +1,4 @@
-# utils.py - Z-PETROL v8.4 FINAL - LOCKED | Sidebar + Auth + Global Well + Chain
+# utils.py - Z-PETROL v8.5 FINAL - LOCKED | Sidebar + Auth + Global Well + Chain
 # CLEAN RULES:
 # 1. No reports.py. Single report = download_report() here.
 # 2. Input table = TRUE inputs only. No Bo / mu / PI in Input.
@@ -15,6 +15,10 @@
 # 11. v8.4 FIX: ZESP report: chart title = ESP - Pump Curve - Head vs Rate, label = Pump Curve (Approx),
 #     Y-axis = Head (ft), Pb line + Test point suppressed (they are pressure, not Head).
 #     Results title = 2. RESULTS - ESP Design. Z1 / Z2 / ZPro unchanged.
+# 12. v8.5 FIX: PIP was formatted as PI (3 decimals) because "pi" in "pip" -> 2027.000. Now PIP = 0 decimals, psi.
+#     _lookup: PIP unit = psi, NOT bpd/psi. Same substring bug fixed.
+#     ZESP chart Y-axis NO LONGER inverted: 0 at bottom, max at top. Z1/Z2/ZPro IPR charts stay inverted (PROSPER).
+#     ZESP + Z1 / Z2 / ZPro unchanged otherwise. ZESP v8 LOCKED.
 import streamlit as st
 import pandas as pd
 
@@ -64,7 +68,7 @@ def check_password():
     with c1:
         login = st.button("Login →", type="primary", use_container_width=True, key="login_btn")
     with c2:
-        st.markdown('<div style="font-size:12.5px; color:#94A3B8; padding-top:10px; text-align:right;">v8.4.0 • 2026</div>', unsafe_allow_html=True)
+        st.markdown('<div style="font-size:12.5px; color:#94A3B8; padding-top:10px; text-align:right;">v8.5.0 • 2026</div>', unsafe_allow_html=True)
     st.markdown("</div>", unsafe_allow_html=True)
     st.markdown("""
     <div style="text-align:center; margin-top:16px; font-size:12.5px; color:#94A3B8; line-height:1.6;">
@@ -288,13 +292,11 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
             "tresf": ("F", "Reservoir Temperature"), "tres": ("F", "Reservoir Temperature"), "t": ("F", "Reservoir Temperature"),
             "pi": ("bpd/psi", "kh / [141.2*Bo*mu*(ln(re/rw)-0.75+S)]"), "pidarcy": ("bpd/psi", "kh / [141.2*Bo*mu*(ln(re/rw)-0.75+S)]"),
             "piused": ("bpd/psi", "Tuned PI - Skin Only"), "pituned": ("bpd/psi", "Tuned PI - Skin Only"),
-            # v8.2: Z2 keys
             "pifromz1": ("bpd/psi", "PI from Z1 - Tuned - Skin Only"),
             "pisource": ("-", "PI Source - Z1 Tuned / Manual"),
             "tubingid": ("in", "Tubing Inner Diameter"),
             "pwhthp": ("psi", "Wellhead / THP Pressure"),
             "nodalstatus": ("-", "Nodal - IPR ∩ VLP"),
-            # v8.3: ZPro Gap
             "gaptotest": ("STB/D", "Q Nodal - Q Test"),
             "aof": ("STB/D", "Vogel Q at Pwf=0"), "qtest": ("STB/D", "Measured Test Rate"), "qo": ("STB/D", "Oil Rate"), "qmax": ("STB/D", "Vogel AOF"),
             "qb": ("STB/D", "Darcy Q at Pb = PI*(Pr-Pb)"),
@@ -307,10 +309,16 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
             "tuningstatus": ("-", "Tuning: Skin Only - PROSPER"), "tunedbyskin": ("-", "Tuning: Skin Only - PROSPER"),
             "tdh": ("ft", "Total Dynamic Head"), "stages": ("-", "TDH / Head per Stage"), "amps": ("A", "Motor Current"), "hp": ("HP", "Motor Power"),
             "npv": ("USD", "Net Present Value"), "payout": ("months", "Payback Period"),
+            # v8.5 FIX: PIP must NOT fall through to PI
+            "pip": ("psi", "Pump Intake Pressure - Pwf - Depth x Grad"), "pippsi": ("psi", "Pump Intake Pressure - Pwf - Depth x Grad"),
+            "pwfdesign": ("psi", "Vogel IPR at Q Design"), "pwfdesignpsi": ("psi", "Vogel IPR at Q Design"),
         }
         if k in exact:
             return exact[k]
         for kk in sorted(exact.keys(), key=len, reverse=True):
+            # v8.5: never match "pi" inside "pip"
+            if kk == "pi" and k.startswith("pip"):
+                continue
             if kk in k and len(kk) >= 3:
                 return exact[kk]
         return ("-", "-")
@@ -343,9 +351,12 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
                 return f"{f:.0f}"
             if "skin" in nk:
                 return f"{f:.2f}"
-            if "pi" in nk:
+            # v8.5 FIX: PIP is pressure, NOT PI. Check PIP BEFORE PI, exact match only.
+            if nk in ("pip", "pippsi", "pwf", "pwfdesign", "pwfdesignpsi", "pr", "pb", "pwh", "pwhthp"):
+                return f"{f:,.0f}"
+            # v8.5 FIX: PI exact only, NOT substring "pi" in "pip"
+            if nk in ("pi", "pituned", "piused", "pifromz1", "pidarcy"):
                 return f"{f:.3f}"
-            # v8.3: Gap_to_Test = 0 decimals, like all Q
             if nk in ("aof", "qb", "qmax", "qtest", "qo", "qoperating", "qnodal", "gaptotest"):
                 return f"{f:,.0f}"
             if abs(f) >= 1000:
@@ -439,7 +450,6 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
                     qt, pt = None, None
             except Exception:
                 qt, pt = None, None
-            # v8.4: ZESP chart is Head, not Pressure. Do NOT plot Test (Pwf) or Pb on it.
             if _is_zesp:
                 qt, pt = None, None
             all_x = [x for _, xs, _ in series for x in xs]
@@ -451,11 +461,14 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
             if all_x and all_y and max(all_x) > 0 and max(all_y) > 0:
                 W, H, L, R, T, B = 620, 280, 50, 10, 22, 32
                 xmax = _math.ceil(max(all_x) / 500.0) * 500.0
-                # v8.4: ZESP ymax from Head only, NOT Pr (Pr is pressure, not Head)
                 _ymax_raw = max(all_y) if _is_zesp else max(float(GW.get("Pr", max(all_y))), max(all_y))
                 ymax = _math.ceil(_ymax_raw / 1000.0) * 1000.0
+                # v8.5 FIX: ZESP = normal Y (0 bottom). IPR = inverted Y (0 top, PROSPER).
                 def X(x): return L + (x / xmax) * (W - L - R) if xmax else L
-                def Y(y): return T + (y / ymax) * (H - T - B) if ymax else H - B
+                def Y(y):
+                    if _is_zesp:
+                        return (H - B) - (y / ymax) * (H - T - B) if ymax else H - B
+                    return T + (y / ymax) * (H - T - B) if ymax else H - B
                 COLORS = ["#1E3A8A", "#DC2626", "#059669", "#D97706"]
                 polylines = ""
                 legend = ""
@@ -464,7 +477,6 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
                     pts = " ".join([f"{X(x):.1f},{Y(y):.1f}" for x, y in zip(xs, ys)])
                     dash = 'stroke-dasharray="6,4"' if "VLP" in name else ""
                     polylines += f'<polyline points="{pts}" fill="none" stroke="{col}" stroke-width="2.5" stroke-linejoin="round" {dash} />'
-                    # v8.4: ZESP label = Pump Curve, Z2/ZPro IPR = Vogel only
                     if _is_zesp and i == 0:
                         lbl = "Pump Curve (Approx)"
                     elif ("z2" in _pn or "zpro" in _pn) and i == 0 and "VLP" not in name:
@@ -475,7 +487,6 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
                         lbl = name
                     legend += f'<span style="margin-right:10px; font-size:9px;"><span style="display:inline-block; width:14px; height:2px; background:{col}; vertical-align:middle;"></span> {_html.escape(lbl)}</span>'
                 pb_line = ""
-                # v8.4: Pb line only for pressure charts, NOT ZESP Head chart
                 if not _is_zesp:
                     try:
                         pb = float(GW.get("Pb", 0))
@@ -502,7 +513,6 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
                     vv = (i / 4.0) * xmax
                     xx = X(vv)
                     grid += f'<line x1="{xx:.1f}" y1="{T}" x2="{xx:.1f}" y2="{H-B}" stroke="#E2E8F0" stroke-width="0.7" /><text x="{xx:.1f}" y="{H-B+14}" font-size="9" fill="#64748B" text-anchor="middle">{vv:,.0f}</text>'
-                # v8.4: ZESP chart title = ESP Pump Curve
                 if _is_zesp:
                     chart_title = "ESP - Pump Curve - Head vs Rate"
                 elif "z2" in _pn or "zpro" in _pn:
@@ -511,7 +521,6 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
                     chart_title = "Inflow Performance Relationship - IPR"
                 else:
                     chart_title = f"Curve - {page_name}"
-                # v8.4: Y-axis label = Head (ft) for ZESP, Pressure (psi) otherwise
                 _ylabel = "Head (ft)" if _is_zesp else "Pressure (psi)"
                 chart_html = f"""
                 <div class="sec-title">3. CHART</div>
