@@ -10,6 +10,7 @@
 # 8. v8 FIX: T_res from GW T_F (180 F), NOT 80 + Depth*0.015. Same PVT as Z1/Z2/ZPro/ZESP.
 #    v8 FIX: KPI = ZPro-Style cards, NOT st.metric(). Section headers = ZESP style.
 #    v8 FIX: Report key PI_Z1 -> PI_Used. Calculations UNCHANGED.
+# 9. v8.1 FIX: tune_status TUNED_BY_SKIN -> Tuned by Skin in banner. No raw code in UI.
 import streamlit as st
 import numpy as np
 import pandas as pd
@@ -128,7 +129,9 @@ with c3:
     st.markdown(_kpi("Gap", f"{gap:+.0f}", f"bpd ({gap_pct:+.0f}%) - vs Vogel"), unsafe_allow_html=True)
 with c4:
     st.markdown(_kpi("Status", status, f"PI Live: {PI_live:.3f} | Skin: {S_live:.1f}"), unsafe_allow_html=True)
-st.markdown(f'<div style="background:{scolor}; color:white; padding:10px; border-radius:8px; text-align:center; font-weight:700;">{status} - PI Live: {PI_live:.3f} | Skin Live: {S_live:.1f} | {tune_status}</div>', unsafe_allow_html=True)
+# v8.1 FIX: TUNED_BY_SKIN -> Tuned by Skin, no raw code in UI
+tune_status_display = "Tuned by Skin" if str(tune_status).upper() == "TUNED_BY_SKIN" else str(tune_status)
+st.markdown(f'<div style="background:{scolor}; color:white; padding:10px; border-radius:8px; text-align:center; font-weight:700;">{status} - PI Live: {PI_live:.3f} | Skin Live: {S_live:.1f} | {tune_status_display}</div>', unsafe_allow_html=True)
 st.caption(f"Q_test (Library) = {Q_test:.0f} bpd - Read Only, Never Overwritten | Ps (Engineer) = {Ps_input:.0f} psi | Pr = {Pr:.0f} psi | Drawdown Live = {Pr-pwf_live:.0f} psi | Bo={Bo:.3f} mu={mu_o:.2f} Rs={Rs_live:.0f}")
 if "WARN" in tune_status:
     st.warning(f"{tune_status} - Skin Live outside -5 to 20. Check Q Live / Pwf Live.")
