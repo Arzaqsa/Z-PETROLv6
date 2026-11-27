@@ -1,11 +1,14 @@
-# pages/04_ZESP_Design.py - ZESP v7 | Z-PETROL v7
+# pages/04_ZESP_Design.py - ZESP v8 FINAL - LOCKED | Z-PETROL v8
 # RULES:
 # 1. Q Design = Q Target (Engineer Choice), NOT Q Nodal forced.
 # 2. If well flows: default = Q_nodal. If dead: default = Q_test. NEVER 0.
 # 3. Chain PI is float. Chain Q_nodal is float. No dicts.
 # 4. PIP uses real SG_mix gradient, NOT 0.35 fixed.
 # 5. TDH: No friction cap. Motor Eff applied ONCE.
-# 6. Professional Layout: Header + Audit + KPI + Chart + Table + Report
+# 6. v8 FIX: Pump curve normalized /0.55, so Head @ BEP = Head_per_Stage @ BEP exactly.
+#    v7 bug: at BEP factor was 0.55, Stages were ~2x too many.
+# 7. v8 FIX: T_res from GW T_F (180 F), NOT 80 + Depth*0.015. Same PVT as Z1/Z2/ZPro.
+# 8. Professional Layout: Header + Audit + KPI + Chart + Table + Report
 import streamlit as st
 import numpy as np
 import pandas as pd
@@ -15,7 +18,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from core_physics import vogel_q, vogel_pwf, vogel_aof, pvt_at, validate_well_inputs, get_model_recommendation
 from utils import check_password, sidebar_global_well, get_chain_pi, download_report
 
-st.set_page_config(page_title="ZESP - ESP Design | Z-PETROL v7", layout="wide", page_icon="⚡")
+st.set_page_config(page_title="ZESP - ESP Design | Z-PETROL v8", layout="wide", page_icon="⚡")
 if not check_password():
     st.stop()
 
@@ -28,11 +31,9 @@ Tubing_ID_GW = float(GW.get("Tubing_ID", 2.875) or 2.875)
 THP_GW = float(GW.get("THP", 150) or 150)
 field = str(GW.get("field", "Alif"))
 
-# --- Validation FIRST ---
 errs = validate_well_inputs(Pr, Pb, Q_test, Pwf_test, GOR, API, WC, Depth)
 has_error = any(l == "ERROR" for l, _ in errs)
 
-# --- PI from Z1 Chain (float) ---
 chain_pi = get_chain_pi()
 if chain_pi is not None and chain_pi > 0:
     PI_used = float(chain_pi)
@@ -43,17 +44,10 @@ else:
 S_tuned = float(st.session_state.get("chain_S_tuned", GW.get("S", 5.0)))
 model_name = get_model_recommendation(Pr, Pb) if get_model_recommendation else ""
 
-# --- Q_nodal from ZPro / Z2 Chain (float) - FIXED ---
-# Old: nodal = session_state["chain_nodal"].get(active) -> dict, always 0 in v7
-# New: chain_Q_nodal is float
 Q_nodal_raw = st.session_state.get("chain_Q_nodal", None)
 Q_nodal = float(Q_nodal_raw) if Q_nodal_raw is not None else float(Q_test)
 Pwf_nodal = float(st.session_state.get("chain_Pwf_nodal", Pwf_test))
 
-# --- ENGINEER LOGIC: Smart default for Q Design ---
-# If Q_nodal > 50: well flows naturally, ESP is for boost -> use Q_nodal
-# If Q_nodal <= 50: well is DEAD naturally, ESP is the ONLY lift -> use Q_test (proven rate)
-# NEVER use 0. A pump for 0 bpd is meaningless.
 if Q_nodal > 50:
     Q_default = float(Q_nodal)
     Q_source = f"From ZPro Nodal ({Q_nodal:.0f}) - Well flows"
@@ -61,7 +55,6 @@ else:
     Q_default = float(Q_test) if Q_test > 0 else 1200.0
     Q_source = f"From Q_test ({Q_default:.0f}) - Well DEAD naturally, ESP will lift it"
 
-# --- 1. HEADER ---
 st.markdown(f"""
 <div style="background: linear-gradient(135deg,#0F172A,#1E3A8A); padding:22px; border-radius:12px; color:white;">
   <div style="display:flex; justify-content:space-between; align-items:center;">
@@ -70,17 +63,16 @@ st.markdown(f"""
       <p style="margin:6px 0 0 0; opacity:0.85; font-size:14px;">Well: {active} | Field: {field} | PI from Z1: {PI_used:.3f} | Q Nodal: {Q_nodal:.0f} bpd</p>
     </div>
     <div style="text-align:right; font-size:13px; opacity:0.9;">
-      <div>Z-PETROL v7</div>
+      <div>Z-PETROL v8</div>
       <div>Eng. Arzaq Al-Tairy</div>
     </div>
   </div>
 </div>
 """, unsafe_allow_html=True)
 
-# --- 2. AUDIT BAR ---
 st.markdown(f"""
 <div style="background:#F1F5F9; padding:10px 14px; border-radius:8px; border-left:4px solid #1E3A8A; font-size:13px; margin:12px 0;">
-  <b>Source:</b> {mode_chain} &nbsp;|&nbsp; <b>PI Source:</b> {PI_source} &nbsp;|&nbsp; <b>Q Design Source:</b> {Q_source} &nbsp;|&nbsp; <b>Model:</b> {model_name} &nbsp;|&nbsp; <b>Version:</b> v7.0.0
+  <b>Source:</b> {mode_chain} &nbsp;|&nbsp; <b>PI Source:</b> {PI_source} &nbsp;|&nbsp; <b>Q Design Source:</b> {Q_source} &nbsp;|&nbsp; <b>Model:</b> {model_name} &nbsp;|&nbsp; <b>Version:</b> v8.0.0
 </div>
 """, unsafe_allow_html=True)
 
@@ -92,12 +84,11 @@ for level, msg in errs:
 if has_error:
     st.stop()
 
-# --- 3. PAGE INPUTS ---
 with st.sidebar:
     st.header("ESP Design Inputs")
-    T_res = st.number_input("T_res (F)", value=float(80.0 + Depth * 0.015), step=5.0, key="esp_Tres", help="From Depth gradient, editable.")
+    # v8: T_res from GW, same as Z1/Z2/ZPro. NOT gradient.
+    T_res = st.number_input("T_res (F)", value=float(GW.get("T_F", 180.0)), step=5.0, key="esp_Tres", help="From Global Well T_F, same as Z1/Z2/ZPro.")
     gas_gravity = st.number_input("Gas Gravity", value=float(GW.get("gas_gravity", 0.75)), step=0.01, key="esp_gg")
-    # Q Design is TARGET, editable, default = smart logic above
     Q_design = st.number_input("Q Design / Q Target (bpd) - YOU Choose", value=float(Q_default), step=50.0, key="esp_Q", help="Target rate YOU want to lift. Default is smart logic above.")
     st.caption(f"Default: {Q_source}. Change it if you want different target.")
     pump_depth = st.number_input("Pump Depth (ft)", value=float(Depth * 0.9), step=100.0, key="esp_pdepth")
@@ -115,23 +106,19 @@ with st.sidebar:
     motor_pf = st.number_input("Power Factor", value=0.85, step=0.01, key="esp_pf")
     st.caption("By Arzaq Altairy")
 
-# --- PIP from IPR ---
-Pwf_design = float(vogel_pwf(Pr, Pb, PI_used, Q_design)) if Q_design > 0 else float(Pr)
+Pwf_design = float(vogel_pwf(Pr, Pb, PI_used, Q_design)) if Q_design > 0 else float(Pr))
 depth_perf = Depth
 delta_depth = max(0.0, depth_perf - pump_depth)
-# SG_mix FIRST, then use it for PIP gradient - FIXED: was 0.35 fixed
 fw = max(0.0, min(1.0, WC / 100.0))
 gamma_o = 141.5 / (131.5 + API) if API > -131 else 0.85
 SG_mix = (1 - fw) * gamma_o + fw * 1.0
-grad_mix = 0.433 * SG_mix  # psi/ft, real, not 0.35
+grad_mix = 0.433 * SG_mix
 PIP = max(50.0, Pwf_design - delta_depth * grad_mix)
 
-# --- PVT at PIP ---
 pvt = pvt_at(PIP, T_res, API, gas_gravity, GOR)
 Bo, mu_o = pvt["Bo"], pvt["mu_o"]
 Rs_pip = pvt["Rs"]
 
-# --- TDH - No cap, Corrected Friction ---
 def friction_ft(Q, tubing_id, SG_mix, mu_o):
     if Q <= 0:
         return 20.0
@@ -146,7 +133,6 @@ def friction_ft(Q, tubing_id, SG_mix, mu_o):
         f = max(64.0 / max(Re, 1.0), 0.02)
     else:
         f = max(min(0.316 * Re ** (-0.25), 0.05), 0.012)
-    # Darcy-Weisbach: h_f = f * (L/D) * v^2 / (2*g)
     L = pump_depth
     h_f = f * (L / D_ft) * (v ** 2 / (2 * 32.2))
     return float(h_f)
@@ -156,26 +142,26 @@ head_pwh = pwh_input / (0.433 * SG_mix) if SG_mix > 0 else 0
 head_pip = PIP / (0.433 * SG_mix) if SG_mix > 0 else 0
 TDH = max(0.0, head_pwh + pump_depth - head_pip + h_f)
 
-# --- Pump Stages ---
+# v8: Normalized pump curve. At x=1, factor = 1.0 exactly.
+def _pump_factor(x):
+    return max(0.2, (1.15 - 0.35 * x - 0.25 * x ** 2) / 0.55)
+
 x = Q_design / max(q_bep, 1)
-head_per_stage = head_at_BEP * max(0.2, (1.15 - 0.35 * x - 0.25 * x ** 2))
+head_per_stage = head_at_BEP * _pump_factor(x)
 n_stages = int(np.ceil(TDH / max(head_per_stage, 1))) if head_per_stage > 0 else 0
 TDH_actual = n_stages * head_per_stage
 
-# --- Power - Motor Eff ONCE ---
 HHP = Q_design * TDH * SG_mix / 3960.0 if Q_design > 0 else 0.0
 BHP_shaft = HHP / max(pump_eff, 0.1) if pump_eff > 0 else 0.0
 kW_elec = BHP_shaft * 0.746 / max(motor_eff, 0.1)
 amps = (kW_elec * 1000) / (np.sqrt(3) * motor_volt * motor_pf) if motor_volt > 0 and motor_pf > 0 else 0.0
 
-# Save for Economics / FieldSense
 st.session_state["chain_ESP_Q"] = float(Q_design)
 st.session_state["chain_ESP_TDH"] = float(TDH)
 st.session_state["chain_ESP_Stages"] = float(n_stages)
 st.session_state["chain_ESP_BHP"] = float(BHP_shaft)
 st.session_state["chain_ESP_kW"] = float(kW_elec)
 
-# --- 4. KPI - Two rows, Professional ---
 c1, c2, c3, c4 = st.columns(4)
 c1.metric("Q Design", f"{Q_design:.0f} bpd")
 c2.metric("Pwf Design (IPR)", f"{Pwf_design:.0f} psi")
@@ -194,9 +180,8 @@ if amps > 100:
 if PIP < 100:
     st.warning(f"PIP {PIP:.0f} psi low - Risk of gas locking. Consider deeper pump setting or gas separator.")
 
-# --- 5. CHART ---
 Qc = np.linspace(0, q_bep * 1.6, 50)
-head_c = head_at_BEP * np.maximum(0.2, (1.15 - 0.35 * (Qc / q_bep) - 0.25 * (Qc / q_bep) ** 2)) * n_stages
+head_c = head_at_BEP * np.array([_pump_factor(q / q_bep) for q in Qc]) * n_stages
 fig = go.Figure()
 fig.add_trace(go.Scatter(x=Qc, y=head_c, mode="lines", name=f"Pump Curve {n_stages} stages (Approx)", line=dict(color="#1E3A8A", width=3)))
 fig.add_trace(go.Scatter(x=[Q_design], y=[TDH], mode="markers", name=f"Design {Q_design:.0f} @ {TDH:.0f} ft", marker=dict(color="#EF4444", size=14, symbol="star")))
@@ -204,12 +189,10 @@ fig.add_trace(go.Scatter(x=[q_bep], y=[head_at_BEP * n_stages], mode="markers", 
 fig.update_layout(title=f"ESP Pump Curve - {active} (Approximate)", xaxis_title="Q (bpd)", yaxis_title="Head (ft)", template="plotly_white", height=400, legend=dict(orientation="h", y=-0.15))
 st.plotly_chart(fig, use_container_width=True)
 
-# --- 6. TABLE ---
 df = pd.DataFrame({"Q (bpd)": np.round(Qc, 0), "Head Available (ft)": np.round(head_c, 0)})
 st.dataframe(df.iloc[::5], use_container_width=True, hide_index=True)
-st.caption("Method: PIP from Vogel IPR, TDH = (Pwh + Friction - PIP)/(0.433*SG) + Depth, No Friction cap, Motor Eff once. For final selection use vendor catalog. Core: core_physics.py v7")
+st.caption("Method: PIP from Vogel IPR, TDH = (Pwh + Friction - PIP)/(0.433*SG) + Depth, No Friction cap, Motor Eff once. For final selection use vendor catalog. Core: core_physics.py v8.1")
 
-# --- 7. REPORT + DOWNLOAD ---
 results = {
     "Q_Design_bpd": f"{Q_design:.0f}",
     "Q_Design_Source": Q_source,
@@ -234,4 +217,4 @@ results = {
     "Model": model_name,
 }
 download_report(active, "ZESP_Design", GW, results, df)
-st.caption("© 2026 Eng. Arzaq Al-Tairy | ZESP v7 | Z-PETROL v7")
+st.caption("© 2026 Eng. Arzaq Al-Tairy | ZESP v8 | Z-PETROL v8")
