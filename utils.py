@@ -1,5 +1,6 @@
 # utils.py - Z-PETROL v7 | Sidebar + Auth + Global Well + Chain - FIXED v7.2
 # FIX v7.4: download_report = Professional A4 Report like Z1 v3.1 screenshot - 1 page, print-ready
+# FIX v7.4.2: Removed Value:Hugin, Test label below point, Skin note auto
 import streamlit as st
 import pandas as pd
 
@@ -210,16 +211,14 @@ def sidebar_global_well():
         st.caption(f"Pr {GW['Pr']:.0f} | Q_test {GW['Q_test']:.0f} | PI {GW['PI']:.2f} | Pb {GW['Pb']:.0f}")
     return active, GW, mode_chain
 
-# --- PROFESSIONAL A4 REPORT - FIXED v7.4.1 - Only download_report changed ---
-# FIXES: Correct Units (Bo/RB-STB, mu/cp, Rs/scf-stb, Z/-), Clean Labels, Prosper Y-axis, X-max=AOF
+# --- PROFESSIONAL A4 REPORT - FIXED v7.4.2 - Only download_report changed ---
+# FIXES: Correct Units, Clean Labels, Prosper Y-axis, X-max=AOF, No Hugin, Test label below, Skin note
 def download_report(well_name, page_name, GW, results_dict, df_curve):
     from datetime import datetime
     import html as _html
-    # --- Unit + Formula lookup - EXACT match first, then contains. Fixes old bug where "pi" matched everything ---
     def _lookup(key):
         raw = str(key).strip()
         k = raw.lower().replace(" ", "").replace("_", "").replace("-", "")
-        # 1. Exact / PVT keys first - these were wrongly showing psi before
         exact = {
             "boatpwftest": ("RB/STB", "Vasquez-Beggs Bo at Pwf"),
             "boatpwf": ("RB/STB", "Vasquez-Beggs Bo at Pwf"),
@@ -273,14 +272,12 @@ def download_report(well_name, page_name, GW, results_dict, df_curve):
         }
         if k in exact:
             return exact[k]
-        # 2. Contains fallback - longest key first so "boatpwf" wins over "bo"
         for kk in sorted(exact.keys(), key=len, reverse=True):
             if kk in k and len(kk) >= 3:
                 return exact[kk]
         return ("-", "-")
     def _clean_label(k):
         s = str(k).strip()
-        # Clean programmer labels to report labels - only display, no logic change
         mapping = {
             "TUNED_BY_SKIN": "Tuned by Skin",
             "Tuned_By_Skin": "Tuned by Skin",
@@ -296,7 +293,6 @@ def download_report(well_name, page_name, GW, results_dict, df_curve):
             return "Darcy + Vogel (Composite)"
         return s.replace("_", " ")
     def _clean_value(k, v):
-        # Clean display values only - do not change numbers
         if isinstance(v, str):
             if v.strip().upper() == "TUNED_BY_SKIN":
                 return "Tuned by Skin"
@@ -313,7 +309,6 @@ def download_report(well_name, page_name, GW, results_dict, df_curve):
             return f"{f:,.4f}".rstrip("0").rstrip(".") if "." in f"{f:,.4f}" else f"{f:,.2f}"
         except Exception:
             return str(v)
-    # --- 1. INPUT DATA - FIX: Tuning line was "Factor=2.5" (that was PI Manual, not Tuning) ---
     input_pairs = [
         ("Reservoir Pressure Pr", f"{_fmt(GW.get('Pr','-'))} psi", "Bubble Point Pb", f"{_fmt(GW.get('Pb','-'))} psi"),
         ("Bottom Hole Pressure Pwf", f"{_fmt(GW.get('Pwf','-'))} psi", "Flow Rate Q", f"{_fmt(GW.get('Q_test','-'))} STB/D"),
@@ -327,7 +322,6 @@ def download_report(well_name, page_name, GW, results_dict, df_curve):
     input_html = ""
     for a1, v1, a2, v2 in input_pairs:
         input_html += f"<tr><td>{a1}</td><td><b>{v1}</b></td><td>{a2}</td><td><b>{v2}</b></td></tr>"
-    # --- 2. RESULTS - FIX: hide re/rw duplicate (it is already in INPUT), keep everything else ---
     result_html = ""
     for k, v in results_dict.items():
         kl = str(k).lower().replace(" ", "").replace("_", "")
@@ -335,17 +329,14 @@ def download_report(well_name, page_name, GW, results_dict, df_curve):
             continue
         unit, formula = _lookup(k)
         disp_v = _clean_value(k, v)
-        # If value is text (Model / Status), show it as-is, do not format as number
         try:
             float(disp_v)
             disp_v_str = _fmt(disp_v)
         except Exception:
             disp_v_str = _html.escape(str(disp_v))
-            # For text values, Unit/Formula from lookup may be wrong - keep Formula, Unit = -
             if unit in ("psi", "STB/D/psi", "STB/D", "%"):
                 unit = "-"
         result_html += f"<tr><td>{_html.escape(_clean_label(k))}</td><td><b>{disp_v_str}</b></td><td>{unit}</td><td>{formula}</td></tr>"
-    # --- 3. CHART - FIX: Prosper Y-axis (0 at BOTTOM, Pr at TOP), X-max = AOF exactly ---
     chart_html = ""
     try:
         cols = list(df_curve.columns)
@@ -379,10 +370,8 @@ def download_report(well_name, page_name, GW, results_dict, df_curve):
                 qt, pt = None, None
             if all_x and all_y and max(all_x) > 0 and max(all_y) > 0:
                 W, H, L, R, T, B = 620, 300, 50, 10, 18, 34
-                # FIX: X-max = AOF (max Q in curve) exactly, no *1.05 padding. Y-max = Pr (max P) exactly.
                 xmax = max(all_x)
                 ymax = max(all_y)
-                # FIX: Prosper Y - 0 at BOTTOM, ymax at TOP (was inverted before)
                 def X(x): return L + (x / xmax) * (W - L - R) if xmax else L
                 def Y(y): return (H - B) - (y / ymax) * (H - T - B) if ymax else H - B
                 COLORS = ["#1E3A8A", "#DC2626", "#059669", "#D97706"]
@@ -401,18 +390,19 @@ def download_report(well_name, page_name, GW, results_dict, df_curve):
                         pb_line = f'<line x1="{L}" y1="{Y(pb):.1f}" x2="{W-R}" y2="{Y(pb):.1f}" stroke="#16A34A" stroke-width="1.2" stroke-dasharray="5,4" /><text x="{W-R-2}" y="{Y(pb)-4:.1f}" font-size="9" fill="#16A34A" text-anchor="end">Pb = {pb:,.0f} psi</text>'
                 except Exception:
                     pass
-                # FIX: Test label offset to the right/below so it does not cover the curve
+                # FIX v7.4.2: Test label BELOW point so it does not cover curve
                 test_dot = ""
                 if qt is not None:
                     lx = min(X(qt) + 8, W - R - 110)
-                    ly = min(Y(pt) + 16, H - B - 4)
+                    ly = Y(pt) + 18
+                    if ly > H - B - 4:
+                        ly = Y(pt) - 8
                     test_dot = f'<circle cx="{X(qt):.1f}" cy="{Y(pt):.1f}" r="4.5" fill="#DC2626" stroke="white" stroke-width="1.5" /><text x="{lx:.1f}" y="{ly:.1f}" font-size="9" fill="#DC2626">Test: Q={qt:,.0f}, Pwf={pt:,.0f}</text>'
                 op_dot = ""
                 if op:
                     op_dot = f'<circle cx="{X(op[0]):.1f}" cy="{Y(op[1]):.1f}" r="5.5" fill="#DC2626" stroke="white" stroke-width="1.5" /><text x="{X(op[0])+8:.1f}" y="{Y(op[1])-8:.1f}" font-size="9" fill="#DC2626" font-weight="700">Operating Point: Q={op[0]:,.0f}, Pwf={op[1]:,.0f}</text>'
                 grid = ""
                 for i in range(5):
-                    # Prosper: i=0 -> 0 at bottom, i=4 -> ymax at top
                     yy = (H - B) - (i/4)*(H-T-B)
                     vv = (i/4)*ymax
                     grid += f'<line x1="{L}" y1="{yy:.1f}" x2="{W-R}" y2="{yy:.1f}" stroke="#E2E8F0" stroke-width="0.7" /><text x="{L-6}" y="{yy+3:.1f}" font-size="9" fill="#64748B" text-anchor="end">{vv:,.0f}</text>'
@@ -434,18 +424,30 @@ def download_report(well_name, page_name, GW, results_dict, df_curve):
                 """
     except Exception:
         chart_html = ""
+    # FIX v7.4.2: Skin note - shows only if Skin changed >= 3
+    skin_note = ""
+    try:
+        s_orig = float(GW.get('S', 0))
+        s_tuned = results_dict.get('Skin_Tuned', results_dict.get('Skin Tuned', None))
+        if s_tuned is not None:
+            s_tuned = float(s_tuned)
+            if abs(s_tuned - s_orig) >= 3:
+                skin_note = f'<div style="font-size:8.5px; color:#DC2626; text-align:center; margin-top:6px; font-weight:700;">Note: Skin reduced from {s_orig:.1f} to {s_tuned:.1f} (Δ {s_tuned-s_orig:.1f}) to match test - Verify kh / test validity.</div>'
+    except Exception:
+        skin_note = ""
     now_str = datetime.now().strftime('%Y-%m-%d %H:%M')
     title_map = {"Z1": "Z1 - Well Performance v7 - Professional Report", "Z2": "Z2 - Advanced IPR v7 - Professional Report", "ZPro": "ZPro - Nodal Analysis v7 - Professional Report", "ZESP": "ZESP - ESP Design v7 - Professional Report", "WellMind": "WellMind - DCA Forecast v7 - Professional Report", "FieldSense": "FieldSense - Workover Economics v7 - Professional Report"}
     report_title = title_map.get(str(page_name).split("_")[0], f"{page_name} - Professional Report")
     html_report = f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{report_title} - {well_name}</title>
 <style>@page {{ size: A4; margin: 12mm; }} * {{ box-sizing: border-box; }} body {{ font-family: Arial, Helvetica, sans-serif; margin:0; background:#E5E7EB; color:#000; }} .page {{ width: 210mm; min-height: 297mm; margin: 0 auto; background:white; padding: 14mm 12mm 10mm 12mm; }} .top-title {{ text-align:center; font-size:14px; font-weight:800; color:#1E3A8A; margin:0; }} .top-sub {{ text-align:center; font-size:8.5px; color:#475569; margin:3px 0 8px 0; border-bottom:2.5px solid #1E3A8A; padding-bottom:6px; }} .sec-title {{ background:#1E3A8A; color:white; font-size:11px; font-weight:800; padding:5px 8px; margin:10px 0 0 0; }} table {{ width:100%; border-collapse:collapse; font-size:9.5px; }} td, th {{ border:1px solid #94A3B8; padding:4px 5px; text-align:left; }} th {{ background:#DBEAFE; color:#0F172A; font-size:9px; }} td b {{ font-weight:700; }} .foot {{ border-top:1px solid #0F172A; margin-top:10px; padding-top:5px; font-size:8px; color:#475569; text-align:center; }} .foot2 {{ font-size:8px; color:#94A3B8; text-align:center; margin-top:2px; }} @media print {{ body {{ background:white; }} .page {{ width:auto; min-height:auto; padding:0; }} }} @media(max-width:700px) {{ .page {{ width:100%; padding:12px; }} }}</style></head><body><div class="page">
 <div class="top-title">{report_title}</div>
-<div class="top-sub">Generated: {now_str} &nbsp;|&nbsp; Darcy PI + Vogel IPR &nbsp;|&nbsp; PVT: Vasquez-Beggs &nbsp;|&nbsp; DAK &nbsp;|&nbsp; Well: {well_name} &nbsp;|&nbsp; Field: {GW.get('field','')} &nbsp;|&nbsp; Value: Hugin</div>
+<div class="top-sub">Generated: {now_str} &nbsp;|&nbsp; Darcy PI + Vogel IPR &nbsp;|&nbsp; PVT: Vasquez-Beggs &nbsp;|&nbsp; DAK &nbsp;|&nbsp; Well: {well_name} &nbsp;|&nbsp; Field: {GW.get('field','')}</div>
 <div class="sec-title">1. INPUT DATA</div>
 <table><tr><th>Parameter</th><th>Value</th><th>Parameter</th><th>Value</th></tr>{input_html}</table>
 <div class="sec-title">2. RESULTS - Darcy PI + Vogel IPR</div>
 <table><tr><th>Calculated Parameter</th><th>Value</th><th>Unit</th><th>Formula / Reference</th></tr>{result_html}</table>
 {chart_html}
+{skin_note}
 <div class="foot">Darcy PI (pressure) &nbsp;|&nbsp; Vogel correction below Pb &nbsp;|&nbsp; PVT: Vasquez-Beggs &nbsp;|&nbsp; DAK &nbsp;|&nbsp; Skin: {GW.get('S','-')} &nbsp;|&nbsp; Tuning: Prosper Style</div>
 <div class="foot2">© 2026 Eng. Arzaq Al-Tairy &nbsp;|&nbsp; Z-PETROL Ecosystem &nbsp;|&nbsp; Ministry of Oil & Minerals - Yemen &nbsp;|&nbsp; Page 1 of 1</div>
 </div></body></html>"""
