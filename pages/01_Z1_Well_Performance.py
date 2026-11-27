@@ -1,12 +1,14 @@
-# pages/01_Z1_Well_Performance.py - Z1 v7.6 | Z-PETROL v7
+# pages/01_Z1_Well_Performance.py - Z1 v7.6.1 | Z-PETROL v7
 # PROSPER-Style: Darcy + Vogel + Skin Tuning + PVT from Core
 # RULES:
 # 1. No Factor tuning. Tuning = Skin only.
 # 2. No overwrite of Q_test. Q_test is measured.
 # 3. No calculation here. All physics from core_physics.py.
 # 4. UI = app.py style: Hero + KPI Cards + Section Title. No st.metric.
-# 5. Live Chart = PROSPER, Y inverted (0 top, Pr bottom), SAME as Report v7.6.
+# 5. Live Chart = PROSPER, Y inverted (0 top, Pr bottom), SAME as Report v7.6.1.
 # 6. results = floats, NOT strings. Report formats them.
+# 7. v7.6.1 FIX: Flow_Regime = ONE line only. Regime = Reservoir Regime from Pr vs Pb, NOT Pwf_test.
+#    Old bug: Regime = Saturated if Pwf_test < Pb. That is Test Point Regime, not Reservoir Regime.
 import streamlit as st
 import numpy as np
 import pandas as pd
@@ -103,11 +105,14 @@ AOF = vogel_aof(Pr, Pb, PI_used)
 Q_at_Pwf = vogel_q(Pr, Pb, PI_used, Pwf_test)
 Qb = PI_used * (Pr - Pb) if Pr > Pb else 0.0
 eff = (Q_test / AOF * 100.0) if AOF > 0 else 0.0
-regime = "Undersaturated" if Pwf_test > Pb else "Saturated"
+
+# --- v7.6.1 FIX: Flow Regime = ONE line, from Pr vs Pb ONLY ---
+# Reservoir Regime: Pr > Pb = Undersaturated, Pr <= Pb = Saturated.
+# Pwf_test < Pb does NOT make the reservoir Saturated. It only means the test point is below Pb.
 if Pr > Pb:
-    flow_regime = "Darcy + Vogel (Composite)"
+    flow_regime = "Darcy + Vogel (Composite) - Undersaturated"
 else:
-    flow_regime = "Pure Vogel (Saturated)"
+    flow_regime = "Pure Vogel - Saturated"
 
 # --- CHAIN - Float, NOT dict ---
 if use_tuning and Q_test > 0 and PI_used > 0:
@@ -135,7 +140,7 @@ if "WARN" in str(tune_status):
 if use_tuning and Q_test > 0 and abs(Q_at_Pwf - Q_test) > 1:
     st.error("Tuning failed - Q_vogel != Q_test. Check inputs. PI was NOT saved to Chain.")
 
-# --- 4. CHART - PROSPER, Y INVERTED - SAME as Report v7.6 ---
+# --- 4. CHART - PROSPER, Y INVERTED - SAME as Report v7.6.1 ---
 st.markdown('<div class="sec-title">IPR CURVE - PROSPER</div>', unsafe_allow_html=True)
 pwf_arr = np.linspace(0, Pr, 50)
 q_arr = np.array([vogel_q(Pr, Pb, PI_used, p) for p in pwf_arr])
@@ -164,8 +169,8 @@ df = pd.DataFrame({"Pwf (psi)": np.round(pwf_arr, 0), "Q Tuned (bpd)": np.round(
 st.dataframe(df, use_container_width=True, hide_index=True)
 st.caption("Method: Darcy PI = kh/[141.2*Bo*mu*(ln(re/rw)-0.75+S)] | Vogel: Qb=PI*(Pr-Pb), Qmax=Qb+PI*Pb/1.8 if Pr>Pb, else Pure Vogel on Pr | Tuning: Solve PI from Q_test, convert to Skin. No Factor. | Core: core_physics.py v7")
 
-# --- 6. REPORT - Floats, NOT strings. Keys match utils v7.6 ---
-# utils splits: PVT keys -> 1.5 PVT, Diagnosis keys -> Section 4, rest -> Results
+# --- 6. REPORT - Floats, NOT strings. Keys match utils v7.6.1 ---
+# v7.6.1: NO "Regime" key. Only ONE "Flow_Regime" key. utils also drops Regime if it comes from an old page.
 results = {
     "PI_Darcy": float(PI_darcy),
     "PI_Tuned": float(PI_used),
@@ -174,7 +179,6 @@ results = {
     "Qb": float(Qb),
     "Efficiency": float(eff),
     "Flow_Regime": flow_regime,
-    "Regime": regime,
     "Tuning_Status": tune_status,
     # PVT - Report puts these in 1.5 PVT automatically
     "Bo_at_Pwf": float(Bo),
@@ -184,4 +188,4 @@ results = {
     "T_res": float(T_res),
 }
 download_report(active, "Z1", GW, results, df)
-st.caption("© 2026 Eng. Arzaq Al-Tairy | Z1 v7.6 | Z-PETROL v7")
+st.caption("© 2026 Eng. Arzaq Al-Tairy | Z1 v7.6.1 | Z-PETROL v7")
