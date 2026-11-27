@@ -4,6 +4,7 @@
 # 2. Common Inputs (from Global Well) + App-Specific Inputs (in each page)
 # 3. Chain: Z1 tuned PI -> Z2 -> ZPro -> ZESP, stored in session_state
 # 4. Password never shown in UI
+# 5. No Hard Clip - number_input has NO min/max. Validation via core_physics.validate_well_inputs()
 import streamlit as st
 import pandas as pd
 
@@ -23,7 +24,7 @@ def check_password():
         return True
     st.markdown("""
     <div style="background: linear-gradient(135deg,#0F172A,#1E3A8A); padding:28px; border-radius:14px; color:white; text-align:center; max-width:520px; margin: 40px auto;">
-      <h1 style="margin:0;">🛢️ Z-PETROL v7</h1>
+      <h1 style="margin:0;">Z-PETROL v7</h1>
       <p style="opacity:0.9; margin-top:8px;">Integrated Well Performance System</p>
       <p style="opacity:0.7; font-size:13px;">Eng. Arzaq Al-Tairy | Ministry of Oil & Minerals - Yemen</p>
     </div>
@@ -60,6 +61,11 @@ def get_chain_value(key, default=None):
 def set_chain_value(key, value):
     st.session_state[key] = value
 
+def clear_chain():
+    for k in ["chain_PI", "chain_PI_source", "chain_S", "chain_AOF"]:
+        if k in st.session_state:
+            del st.session_state[k]
+
 # --- Template for Excel Upload ---
 def get_template_df():
     return pd.DataFrame([{
@@ -72,8 +78,15 @@ def get_template_df():
     }])
 
 def sidebar_global_well():
+    # Import here to avoid circular import - core_physics does not import utils
+    try:
+        from core_physics import validate_well_inputs, get_model_recommendation
+    except Exception:
+        validate_well_inputs = None
+        get_model_recommendation = None
+
     with st.sidebar:
-        st.markdown("### 🛢️ Z-PETROL v7")
+        st.markdown("### Z-PETROL v7")
         st.caption("Global Well Library")
 
         # --- Mode: Global vs Single ---
@@ -89,10 +102,9 @@ def sidebar_global_well():
         if mode_chain.startswith("Single"):
             st.info("Single Mode: Each page uses its own inputs. Global Well is ignored.")
             st.session_state["well_mode"] = "Single"
-            # Return minimal GW so pages do not crash
             GW = {"field": "Alif", "Pr": 3200.0, "Pb": 2500.0, "Q_test": 1200.0, "Pwf": 2100.0,
                   "GOR": 800.0, "API": 35.0, "WC": 20.0, "Depth": 8000.0, "kh": 1500.0,
-                  "PI": 2.5, "S": 5.0, "Bo": 1.25, "mu_o": 1.2, "re_rw": 2000.0, "T_F": 180.0,
+                  "PI": 2.5, "PI_manual": 2.5, "S": 5.0, "Bo": 1.25, "mu_o": 1.2, "re_rw": 2000.0, "T_F": 180.0,
                   "gas_gravity": 0.75, "Tubing_ID": 2.875, "THP": 150.0}
             return "W-01 (Single)", GW, "Single"
 
@@ -113,53 +125,59 @@ def sidebar_global_well():
             except Exception as e:
                 st.error(f"Excel Error: {e}")
 
-        # Template download
         tmpl = get_template_df()
         st.download_button("Download Excel Template", data=tmpl.to_csv(index=False).encode("utf-8"),
                            file_name="ZPETROL_Well_Template.csv", mime="text/csv", use_container_width=True)
 
-        # --- 2. Manual Input - Common Inputs Only ---
+        # --- 2. Manual Input - NO min/max - Validation only ---
         st.markdown("---")
         st.markdown("**2. Manual Input - Common Well Data**")
-        st.caption("Common inputs only. App-specific inputs stay in each page.")
+        st.caption("Common inputs only. App-specific inputs stay in each page. No hard limits - warnings only.")
 
         well_manual = st.text_input("Well Name", value="W-01", key="man_well")
         field_manual = st.text_input("Field", value="Alif", key="man_field")
 
+        # FIX: Removed min/max. Old code clipped Pr to 8000, WC to 99, mu to 10.
+        # New code: value + step only. validate_well_inputs() warns, does not clip.
         c1, c2 = st.columns(2)
-        Pr_m = c1.number_input("Pr (psi)", 500.0, 8000.0, 3200.0, 50.0, key="man_Pr")
-        Pb_m = c2.number_input("Pb (psi)", 500.0, 5000.0, 2500.0, 50.0, key="man_Pb")
+        Pr_m = c1.number_input("Pr (psi)", value=3200.0, step=50.0, key="man_Pr", help="Reservoir pressure. Typical 500-15000 psi. No hard limit.")
+        Pb_m = c2.number_input("Pb (psi)", value=2500.0, step=50.0, key="man_Pb", help="Bubble point pressure. Typical 100-6000 psi.")
         c1, c2 = st.columns(2)
-        Qtest_m = c1.number_input("Q_test (bpd)", 0.0, 10000.0, 1200.0, 50.0, key="man_Q")
-        Pwf_m = c2.number_input("Pwf Test (psi)", 100.0, 6000.0, 2100.0, 50.0, key="man_Pwf")
+        Qtest_m = c1.number_input("Q_test (bpd)", value=1200.0, step=50.0, key="man_Q", help="Measured test rate. 0 = no test.")
+        Pwf_m = c2.number_input("Pwf Test (psi)", value=2100.0, step=50.0, key="man_Pwf", help="Must be < Pr.")
         c1, c2 = st.columns(2)
-        GOR_m = c1.number_input("GOR (scf/stb)", 0.0, 20000.0, 800.0, 50.0, key="man_GOR")
-        API_m = c2.number_input("API", 10.0, 60.0, 35.0, 1.0, key="man_API")
+        GOR_m = c1.number_input("GOR (scf/stb)", value=800.0, step=50.0, key="man_GOR", help="Typical 0-100000. >10000 = gas well.")
+        API_m = c2.number_input("API", value=35.0, step=1.0, key="man_API", help="Typical 8-60. <20 = heavy oil.")
         c1, c2 = st.columns(2)
-        WC_m = c1.number_input("WC (%)", 0.0, 99.0, 20.0, 5.0, key="man_WC")
-        Depth_m = c2.number_input("Depth (ft)", 1000.0, 15000.0, 8000.0, 100.0, key="man_Depth")
+        WC_m = c1.number_input("WC (%)", value=20.0, step=5.0, key="man_WC", help="0 to 100 %. Old limit 99 was wrong.")
+        Depth_m = c2.number_input("Depth (ft)", value=8000.0, step=100.0, key="man_Depth", help="Typical 1000-25000 ft.")
 
         with st.expander("PVT & Reservoir - Advanced"):
             c1, c2 = st.columns(2)
-            kh_m = c1.number_input("kh (md-ft)", 100.0, 10000.0, 1500.0, 100.0, key="man_kh")
-            S_m = c2.number_input("Skin S (Initial)", -5.0, 30.0, 5.0, 0.5, key="man_S")
+            kh_m = c1.number_input("kh (md-ft)", value=1500.0, step=100.0, key="man_kh", help="Typical 10-50000 md-ft.")
+            S_m = c2.number_input("Skin S (Initial)", value=5.0, step=0.5, key="man_S", help="Typical -7 to 50. Negative = stimulated.")
             c1, c2 = st.columns(2)
-            Bo_m = c1.number_input("Bo", 1.0, 2.5, 1.25, 0.01, key="man_Bo")
-            mu_m = c2.number_input("mu_o (cp)", 0.2, 10.0, 1.2, 0.1, key="man_mu")
+            Bo_m = c1.number_input("Bo", value=1.25, step=0.01, key="man_Bo", help="Typical 1.0-2.5. From PVT.")
+            mu_m = c2.number_input("mu_o (cp)", value=1.2, step=0.1, key="man_mu", help="Typical 0.1-100 cp. Old limit 10 was wrong for heavy oil.")
             c1, c2 = st.columns(2)
-            re_rw_m = c1.number_input("re/rw", 10.0, 10000.0, 2000.0, 100.0, key="man_re_rw")
-            T_m = c2.number_input("T (F)", 60.0, 400.0, 180.0, 5.0, key="man_T")
-            gas_grav_m = st.number_input("Gas Gravity", 0.5, 1.2, 0.75, 0.01, key="man_gas_grav")
-            PI_manual_m = st.number_input("PI Initial (bpd/psi) - Overridden by Z1 Tuning", 0.1, 20.0, 2.5, 0.1, key="man_PI")
+            re_rw_m = c1.number_input("re/rw", value=2000.0, step=100.0, key="man_re_rw", help="Must be > 1. Typical 100-10000.")
+            T_m = c2.number_input("T (F)", value=180.0, step=5.0, key="man_T", help="Reservoir temperature. Typical 60-400 F.")
+            gas_grav_m = st.number_input("Gas Gravity", value=0.75, step=0.01, key="man_gas_grav", help="Typical 0.5-1.2.")
+            PI_manual_m = st.number_input("PI Initial (bpd/psi) - Overridden by Z1 Tuning", value=2.5, step=0.1, key="man_PI", help="Initial guess only. Z1 Tuning overrides it.")
 
         use_manual = st.checkbox("Use Manual Input", value=True, key="use_manual")
         st.markdown("---")
 
-        # --- Pb Warning - Core Rule ---
-        if Pr_m > Pb_m:
-            st.info(f"Pr ({Pr_m:.0f}) > Pb ({Pb_m:.0f}): Above Bubble Point - Use Darcy (Linear)")
-        else:
-            st.warning(f"Pr ({Pr_m:.0f}) < Pb ({Pb_m:.0f}): Below Bubble Point - Use Vogel (Curved)")
+        # --- Validation from core_physics - Same function for all pages ---
+        if validate_well_inputs is not None:
+            for level, msg in validate_well_inputs(Pr_m, Pb_m, Qtest_m, Pwf_m, GOR_m, API_m, WC_m, Depth_m):
+                if level == "ERROR":
+                    st.error(msg)
+                elif level == "WARNING":
+                    st.warning(msg)
+        # --- Model Recommendation ---
+        if get_model_recommendation is not None:
+            st.info(f"Model: {get_model_recommendation(Pr_m, Pb_m)}")
 
         # --- Chain PI Display ---
         chain_pi = get_chain_pi()
@@ -167,6 +185,9 @@ def sidebar_global_well():
             st.success(f"Chain PI (from {st.session_state.get('chain_PI_source','Z1')}): {chain_pi:.3f} bpd/psi")
             st.caption("Z1 Tuning overrides Manual PI for Z2 / ZPro / ZESP.")
             effective_PI = chain_pi
+            if st.button("Clear Chain PI - Use Manual", key="clear_chain_btn"):
+                clear_chain()
+                st.rerun()
         else:
             effective_PI = float(PI_manual_m)
             st.caption(f"PI (Manual, no tuning yet): {effective_PI:.3f}")
@@ -232,10 +253,6 @@ def sidebar_global_well():
                 "Tubing_ID": 2.875, "THP": 150.0,
             }
             mode_chain = "Global-Manual"
-
-        # Validation
-        if GW["Pr"] <= 0 or GW["Pb"] <= 0 or GW["Q_test"] < 0:
-            st.error("Invalid well data: Pr, Pb must be > 0, Q_test >= 0.")
 
         st.success(f"Active: {active} | {mode_chain}")
         st.caption(f"Pr {GW['Pr']:.0f} | Q_test {GW['Q_test']:.0f} | PI {GW['PI']:.2f} | Pb {GW['Pb']:.0f}")
