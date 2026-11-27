@@ -1,5 +1,5 @@
 # 08_ZSens.py - ZSens v9.0 FINAL
-# - Same Style as Z1/ZPro
+# - Same Style as Z1 / ZPro
 # - Live from ZPro (session_state)
 # - ONE Dropdown for Sensitivity (No Crowding)
 # - Fixed Tubing Friction + Frozen Calibration + 1001 Grid
@@ -31,58 +31,60 @@ def get(key_list, default):
         if k in st.session_state and st.session_state[k] is not None:
             try:
                 return float(st.session_state[k])
-            except: pass
+            except:
+                pass
     return default
 
-# ZPro may save under different names - we check all
-chain_q = get(["chain_q_nodal","chain_q","Q_nodal","Q","q_chain"], 967.0)
-chain_pwf = get(["chain_pwf","Pwf_chain","pwf_nodal"], 2332.0)
-Pr0 = get(["Pr","pr","reservoir_pressure"], 3200.0)
-Pb0 = get(["Pb","pb","bubble_point"], 2500.0)
-PI0 = get(["PI","pi","productivity_index"], 1.12)
-AOF0 = get(["AOF","aof","qmax"], 2339.0)
-THP0 = get(["THP","thp","wellhead_pressure"], 150.0)
-WC0 = get(["WC","wc","water_cut"], 20.0)
-GOR0 = get(["GOR","gor"], 800.0)
-Tub0 = get(["Tubing","tubing","tubing_id","ID"], 2.875)
+chain_q = get(["chain_q_nodal", "chain_q", "Q_nodal", "Q", "q_chain"], 967.0)
+chain_pwf = get(["chain_pwf", "Pwf_chain", "pwf_nodal"], 2332.0)
+Pr0 = get(["Pr", "pr", "reservoir_pressure"], 3200.0)
+Pb0 = get(["Pb", "pb", "bubble_point"], 2500.0)
+PI0 = get(["PI", "pi", "productivity_index"], 1.12)
+AOF0 = get(["AOF", "aof", "qmax"], 2339.0)
+THP0 = get(["THP", "thp", "wellhead_pressure"], 150.0)
+WC0 = get(["WC", "wc", "water_cut"], 20.0)
+GOR0 = get(["GOR", "gor"], 800.0)
+Tub0 = get(["Tubing", "tubing", "tubing_id", "ID"], 2.875)
 
 # Manual override if ZPro not run - so you can test different values
-with st.expander("⚙️ Base Values (from ZPro - edit if ZPro not loaded)", expanded=False):
-    c1,c2,c3,c4 = st.columns(4)
+with st.expander("Base Values (from ZPro - edit if ZPro not loaded)", expanded=False):
+    c1, c2, c3, c4 = st.columns(4)
     Pr0 = c1.number_input("Pr (psi)", value=float(Pr0))
     Pb0 = c2.number_input("Pb (psi)", value=float(Pb0))
     PI0 = c3.number_input("PI", value=float(PI0))
     AOF0 = c4.number_input("AOF (bpd)", value=float(AOF0))
-    c5,c6,c7,c8 = st.columns(4)
+    c5, c6, c7, c8 = st.columns(4)
     THP0 = c5.number_input("THP Base", value=float(THP0))
     WC0 = c6.number_input("WC Base %", value=float(WC0))
     GOR0 = c7.number_input("GOR Base", value=float(GOR0))
-    Tub0 = c8.number_input('Tubing Base "', value=float(Tub0))
+    Tub0 = c8.number_input('Tubing Base (in)', value=float(Tub0))
     chain_q = st.number_input("Chain Q from ZPro", value=float(chain_q))
     chain_pwf = st.number_input("Chain Pwf from ZPro", value=float(chain_pwf))
 
-st.success(f"Live Base from ZPro: Q = **{chain_q:.0f} bpd** | Pwf = **{chain_pwf:.0f} psi** | Pr={Pr0:.0f} | THP={THP0:.0f} | WC={WC0:.0f}% | GOR={GOR0:.0f} | Tubing={Tub0}\"")
+st.success(f"Live Base from ZPro: Q = **{chain_q:.0f} bpd** | Pwf = **{chain_pwf:.0f} psi** | Pr={Pr0:.0f} | THP={THP0:.0f} | WC={WC0:.0f}% | GOR={GOR0:.0f} | Tubing={Tub0} in")
 
 # ===== 2. PHYSICS - Fixed Tubing =====
 def ipr_vogel(q, Pr, Pb, PI, AOF):
-    if q <= 0: return float(Pr)
+    if q <= 0:
+        return float(Pr)
     qb = PI * (Pr - Pb) if Pr > Pb else 0
     if q <= qb:
         return Pr - q / PI if PI > 0 else Pr
-    a,b,c = 0.8, 0.2, (q / AOF - 1.0)
-    disc = b*b - 4*a*c
-    if disc < 0: return 0.0
-    x = (-b + np.sqrt(disc)) / (2*a)
+    a, b, c = 0.8, 0.2, (q / AOF - 1.0)
+    disc = b * b - 4 * a * c
+    if disc < 0:
+        return 0.0
+    x = (-b + np.sqrt(disc)) / (2 * a)
     return max(0.0, x * Pr)
 
 def vlp_raw(q, THP, WC, GOR, Tubing, depth=8000):
     wc = WC / 100.0
-    grad = 0.35*(1-wc) + 0.433*wc
-    grad = grad - min(0.08, GOR/20000.0)
+    grad = 0.35 * (1 - wc) + 0.433 * wc
+    grad = grad - min(0.08, GOR / 20000.0)
     hydro = grad * depth
     # FIXED TUBING: friction now strong and correct: q^2 / D^5
-    # 2.375" gives much higher friction than 3.5", so effect is visible
-    fric = 8500.0 * (q/1000.0)**2 / (Tubing**5) * 10.0
+    # 2.375 in gives much higher friction than 3.5 in, so effect is visible
+    fric = 8500.0 * (q / 1000.0) ** 2 / (Tubing ** 5) * 10.0
     return THP + hydro + fric
 
 # ===== 3. FROZEN CALIBRATION - ONCE =====
@@ -90,7 +92,7 @@ vlp_at_chain = vlp_raw(chain_q, THP0, WC0, GOR0, Tub0)
 cal_fixed = chain_pwf - vlp_at_chain
 
 def solve_nodal(Pr, Pb, PI, AOF, THP, WC, GOR, Tubing):
-    qs = np.linspace(0, AOF, 1001)  # step ~2.3 bpd
+    qs = np.linspace(0, AOF, 1001)
     best_q, best_pwf, best_diff = 0, Pr, 1e9
     for q in qs:
         diff = abs(ipr_vogel(q, Pr, Pb, PI, AOF) - (vlp_raw(q, THP, WC, GOR, Tubing) + cal_fixed))
@@ -101,20 +103,20 @@ def solve_nodal(Pr, Pb, PI, AOF, THP, WC, GOR, Tubing):
     return best_q, best_pwf
 
 base_q, base_pwf = solve_nodal(Pr0, Pb0, PI0, AOF0, THP0, WC0, GOR0, Tub0)
-st.metric("Base Q - Check (must = Chain Q)", f"{base_q:.0f} bpd", f"Error {base_q-chain_q:+.1f} bpd | Cal = {cal_fixed:.1f} psi (Frozen)")
+st.metric("Base Q - Check (must = Chain Q)", f"{base_q:.0f} bpd", f"Error {base_q - chain_q:+.1f} bpd | Cal = {cal_fixed:.1f} psi (Frozen)")
 
 # ===== 4. ONE DROPDOWN - ONE TABLE =====
 st.subheader("1. Sensitivity - Choose One Variable")
-st.write("اختاري المتغير من القائمة، وبيطلع لك جدوله ورسمته لحاله، بدون زحمة.")
+st.write("Select one variable from the dropdown. Its table and chart will show alone.")
 
 var = st.selectbox("Choose Variable:", ["THP - Wellhead Pressure", "Water Cut - WC", "Tubing Size", "GOR", "Pr - Reservoir Pressure"])
 
 configs = {
-    "THP - Wellhead Pressure": ([0,50,100,150,200,250,300], "THP", "psi", lambda v: dict(THP=v)),
-    "Water Cut - WC": ([0,20,40,60,80], "WC", "%", lambda v: dict(WC=v)),
-    "Tubing Size": ([2.375, 2.875, 3.5, 4.5], "Tubing", '"', lambda v: dict(Tubing=v)),
-    "GOR": ([200,800,1500,2000,3000], "GOR", "scf/stb", lambda v: dict(GOR=v)),
-    "Pr - Reservoir Pressure": ([2800,3000,3200,3400,3600], "Pr", "psi", lambda v: dict(Pr=v)),
+    "THP - Wellhead Pressure": ([0, 50, 100, 150, 200, 250, 300], "THP", "psi", lambda v: dict(THP=v)),
+    "Water Cut - WC": ([0, 20, 40, 60, 80], "WC", "%", lambda v: dict(WC=v)),
+    "Tubing Size": ([2.375, 2.875, 3.5, 4.5], "Tubing", "in", lambda v: dict(Tubing=v)),
+    "GOR": ([200, 800, 1500, 2000, 3000], "GOR", "scf/stb", lambda v: dict(GOR=v)),
+    "Pr - Reservoir Pressure": ([2800, 3000, 3200, 3400, 3600], "Pr", "psi", lambda v: dict(Pr=v)),
 }
 vals, col, unit, maker = configs[var]
 rows = []
@@ -122,40 +124,39 @@ for v in vals:
     kw = dict(Pr=Pr0, Pb=Pb0, PI=PI0, AOF=AOF0, THP=THP0, WC=WC0, GOR=GOR0, Tubing=Tub0)
     kw.update(maker(v))
     q, pwf = solve_nodal(kw["Pr"], kw["Pb"], kw["PI"], kw["AOF"], kw["THP"], kw["WC"], kw["GOR"], kw["Tubing"])
-    rows.append({f"{col} ({unit})": v, "Q (bpd)": round(q), "Pwf (psi)": round(pwf), "ΔQ": round(q-base_q), "ΔQ %": round((q-base_q)/base_q*100,1)})
+    rows.append({f"{col} ({unit})": v, "Q (bpd)": round(q), "Pwf (psi)": round(pwf), "dQ": round(q - base_q), "dQ %": round((q - base_q) / base_q * 100, 1)})
 df = pd.DataFrame(rows)
 st.dataframe(df, use_container_width=True)
 fig = px.line(df, x=df.columns[0], y="Q (bpd)", markers=True, title=f"{var} vs Q")
 st.plotly_chart(fig, use_container_width=True)
 
-# Explanation per variable
 expl = {
-    "THP - Wellhead Pressure": "كل ما زاد THP، نقص Q. لأن ضغط راس البئر يضغط على البئر ويخنقه.",
-    "Water Cut - WC": "كل ما زاد الماء، نقص Q. لأن الماء أثقل من النفط، فيثقل عمود السائل.",
-    "Tubing Size": "كل ما كبر التيوبينج، زاد Q. لأن الاحتكاك يقل، والسائل يطلع أسهل.",
-    "GOR": "كل ما زاد الغاز، زاد Q. لأن الغاز يخفف عمود السائل، مثل الغاز ليفت.",
-    "Pr - Reservoir Pressure": "كل ما زاد ضغط المكمن، زاد Q كثير. هذا أقوى متغير في البئر.",
+    "THP - Wellhead Pressure": "Higher THP decreases Q. Wellhead pressure chokes the well.",
+    "Water Cut - WC": "Higher water cut decreases Q. Water is heavier than oil, so the fluid column gets heavier.",
+    "Tubing Size": "Larger tubing increases Q. Friction drops, so fluid flows easier.",
+    "GOR": "Higher GOR increases Q. Gas lightens the fluid column, like gas lift.",
+    "Pr - Reservoir Pressure": "Higher reservoir pressure increases Q a lot. This is the strongest variable in the well.",
 }
-st.info(f"💡 **وش يبين هذا؟** {expl[var]}")
+st.info(f"Interpretation: {expl[var]}")
 
 # ===== 5. TORNADO =====
 st.subheader("2. Tornado - Which Variable Controls Your Well?")
-st.write("العمود الأخضر يمين = زاد الإنتاج. الأحمر يسار = نقص الإنتاج. الطويل = قوي.")
+st.write("Green bar to the right = Q increased. Red bar to the left = Q decreased. Long bar = strong variable.")
 cases = [
-    ("Pr +200", dict(Pr=Pr0+200)), ("Pr -400", dict(Pr=Pr0-400)),
+    ("Pr +200", dict(Pr=Pr0 + 200)), ("Pr -400", dict(Pr=Pr0 - 400)),
     ("THP High (300)", dict(THP=300)), ("THP Low (50)", dict(THP=50)),
     ("WC High (60%)", dict(WC=60)), ("WC Low (0%)", dict(WC=0)),
     ("GOR High (2000)", dict(GOR=2000)),
     ('Tubing Large (3.5")', dict(Tubing=3.5)), ('Tubing Small (2.375")', dict(Tubing=2.375)),
 ]
-trows=[]
+trows = []
 for name, over in cases:
     kw = dict(Pr=Pr0, Pb=Pb0, PI=PI0, AOF=AOF0, THP=THP0, WC=WC0, GOR=GOR0, Tubing=Tub0)
     kw.update(over)
-    q,_ = solve_nodal(kw["Pr"], kw["Pb"], kw["PI"], kw["AOF"], kw["THP"], kw["WC"], kw["GOR"], kw["Tubing"])
-    trows.append({"Case": name, "Q (bpd)": round(q), "ΔQ": round(q-base_q), "ΔQ %": round((q-base_q)/base_q*100,1)})
-df_t = pd.DataFrame(trows).sort_values("ΔQ %")
+    q, _ = solve_nodal(kw["Pr"], kw["Pb"], kw["PI"], kw["AOF"], kw["THP"], kw["WC"], kw["GOR"], kw["Tubing"])
+    trows.append({"Case": name, "Q (bpd)": round(q), "dQ": round(q - base_q), "dQ %": round((q - base_q) / base_q * 100, 1)})
+df_t = pd.DataFrame(trows).sort_values("dQ %")
 st.dataframe(df_t, use_container_width=True)
-fig2 = px.bar(df_t, x="ΔQ %", y="Case", orientation="h", color="ΔQ %", color_continuous_scale="RdYlGn", title="Tornado - % Change in Q")
+fig2 = px.bar(df_t, x="dQ %", y="Case", orientation="h", color="dQ %", color_continuous_scale="RdYlGn", title="Tornado - % Change in Q")
 st.plotly_chart(fig2, use_container_width=True)
-st.info("💡 **الخلاصة:** بئرك حساس أكثر شي لـ Pr و Water Cut و GOR. هذول الثلاثة يقررون مصير البئر.")
+st.info("Summary: Your well is most sensitive to Pr, Water Cut, and GOR. These three decide the well performance.")
