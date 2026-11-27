@@ -1,4 +1,4 @@
-# utils.py - Z-PETROL v8.7 FINAL - LOCKED | Sidebar + Auth + Global Well + Chain
+# utils.py - Z-PETROL v8.8 FINAL - LOCKED | Sidebar + Auth + Global Well + Chain
 # CLEAN RULES:
 # 1. No reports.py. Single report = download_report() here.
 # 2. Input table = TRUE inputs only. No Bo / mu / PI in Input.
@@ -29,6 +29,10 @@
 #     _skin_live priority += skintunedz1, skinlive -> footer Skin: 2.20 (Tuned), NOT 5.0 (Initial).
 #     Chart title = FieldSense - Live vs Vogel, label = Expected Vogel.
 #     Diagnosis section filled from Status when FieldSense sends no diagnosis. Z1/Z2/ZPro/ZESP/WellMind unchanged.
+# 15. v8.8 FIX: ZAssistant report: Title = ZAssistant - AI Assistant v8 (was generic ZAssistant - Professional Report).
+#     Results title = 2. RESULTS - ZAssistant Summary (was Darcy PI + Vogel IPR).
+#     _lookup: ZAssistant keys mapped - Q Nodal/Pwf Nodal/Q Vogel/Gap Test=STB/D/psi/%, AI Engine/Model=-.
+#     ZAssistant chart SKIPPED in report (summary row, NOT IPR). Z1/Z2/ZPro/ZESP/WellMind/FieldSense unchanged.
 import streamlit as st
 import pandas as pd
 
@@ -78,7 +82,7 @@ def check_password():
     with c1:
         login = st.button("Login →", type="primary", use_container_width=True, key="login_btn")
     with c2:
-        st.markdown('<div style="font-size:12.5px; color:#94A3B8; padding-top:10px; text-align:right;">v8.7.0 • 2026</div>', unsafe_allow_html=True)
+        st.markdown('<div style="font-size:12.5px; color:#94A3B8; padding-top:10px; text-align:right;">v8.8.0 • 2026</div>', unsafe_allow_html=True)
     st.markdown("</div>", unsafe_allow_html=True)
     st.markdown("""
     <div style="text-align:center; margin-top:16px; font-size:12.5px; color:#94A3B8; line-height:1.6;">
@@ -265,7 +269,6 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
         return None
 
     _pi_live = _find_by_priority(["pituned", "piused", "pifromz1", "pi"])
-    # v8.7 FIX: FieldSense sends Skin_Tuned_Z1 (skintunedz1) + Skin_Live (skinlive)
     _skin_live = _find_by_priority(["skintuned", "skintunedz1", "skinlive", "skintunedfromtest", "skin"])
     _t_live = _find_by_priority(["tresf", "tres", "t"])
 
@@ -334,7 +337,6 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
             "breakthroughday": ("days", "Chan Breakthrough Day"),
             "wcnewcalcpct": ("%", "WC After Shut-off - Calculated"),
             "pwfcurrent": ("psi", "Current Flowing Pressure"),
-            # v8.7 FIX: FieldSense keys
             "qlivebpd": ("STB/D", "Measured Live Rate"),
             "qexpectedvogelbpd": ("STB/D", "Vogel Expected at Pwf Live"),
             "qtestlibrarybpd": ("STB/D", "Measured Test Rate - Library"),
@@ -346,6 +348,16 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
             "muoatpwflive": ("cp", "Vasquez-Beggs mu_o at Pwf Live"),
             "gfrscfstb": ("scf/stb", "Gas Flared / Oil Total"),
             "gasflaredmscfd": ("Mscf/d", "Gas Flared Total"),
+            # v8.8 FIX: ZAssistant keys
+            "qnodalbpd": ("STB/D", "IPR ∩ VLP Intersection"),
+            "pwfnodalpsi": ("psi", "IPR ∩ VLP"),
+            "qvogelatpwftestbpd": ("STB/D", "Vogel Q at Pwf Test"),
+            "gaptestbpd": ("STB/D", "Q Vogel - Q Test"),
+            "gaptestpct": ("%", "Gap Test / Q Vogel x 100"),
+            "aiengine": ("-", "Grok / Gemini / Rule-Based"),
+            "aimodel": ("-", "AI Model Used"),
+            "lastquestion": ("-", "Last Question Asked"),
+            "lasttopic": ("-", "Last Topic Answered"),
         }
         if k in exact:
             return exact[k]
@@ -384,11 +396,11 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
                 return f"{f:.0f}"
             if "skin" in nk:
                 return f"{f:.2f}"
-            if nk in ("pip", "pippsi", "pwf", "pwfdesign", "pwfdesignpsi", "pr", "pb", "pwh", "pwhthp", "pwflivepsi", "psengineerpsi"):
+            if nk in ("pip", "pippsi", "pwf", "pwfdesign", "pwfdesignpsi", "pr", "pb", "pwh", "pwhthp", "pwflivepsi", "psengineerpsi", "pwfnodalpsi"):
                 return f"{f:,.0f}"
             if nk in ("pi", "pituned", "piused", "pifromz1", "pidarcy", "pimanual", "pilivebpdpsi"):
                 return f"{f:.3f}"
-            if nk in ("aof", "qb", "qmax", "qtest", "qo", "qoperating", "qnodal", "gaptotest", "actualnowbpd", "expectedvogelbpd", "gapbpd", "breakthroughday", "qlivebpd", "qexpectedvogelbpd", "qtestlibrarybpd", "aofbpd"):
+            if nk in ("aof", "qb", "qmax", "qtest", "qo", "qoperating", "qnodal", "gaptotest", "actualnowbpd", "expectedvogelbpd", "gapbpd", "breakthroughday", "qlivebpd", "qexpectedvogelbpd", "qtestlibrarybpd", "aofbpd", "qnodalbpd", "qvogelatpwftestbpd", "gaptestbpd"):
                 return f"{f:,.0f}"
             if abs(f) >= 1000:
                 return f"{f:,.0f}"
@@ -431,14 +443,14 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
             disp_v_str = _fmt(disp_v, key=k)
         except Exception:
             disp_v_str = _html.escape(str(disp_v))
-            # v8.7 FIX: keep % unit for Gap_pct (+0%), do NOT clear it to -
             if unit in ("psi", "STB/D/psi", "STB/D"):
                 unit = "-"
         result_html += f"<tr><td>{_html.escape(_clean_label(k))}</td><td><b>{disp_v_str}</b></td><td>{unit}</td><td>{formula}</td></tr>"
 
     chart_html = ""
     try:
-        if "wellmind" in str(page_name).lower():
+        # v8.8 FIX: WellMind + ZAssistant charts are NOT IPR. Skip utils chart.
+        if "wellmind" in str(page_name).lower() or "zassistant" in str(page_name).lower():
             df_curve = pd.DataFrame({"_skip": []})
         else:
             df_curve = pd.DataFrame(df_curve).copy()
@@ -580,7 +592,6 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
         sev = diag_items.get("severity", "-")
         diag = diag_items.get("diagnosis", "-")
         act = diag_items.get("action", diag_items.get("recommendation", "-"))
-        # v8.7 FIX: FieldSense sends Status only, no Diagnosis/Action -> fill from Status
         if "fieldsense" in str(page_name).lower():
             if str(diag) in ("-", "OK"):
                 diag = f"Q Live vs Vogel Expected - {stt}"
@@ -607,7 +618,7 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
     except Exception:
         skin_note = ""
     now_str = datetime.now().strftime('%Y-%m-%d %H:%M')
-    title_map = {"Z1": "Z1 - Well Performance v8 - Professional Report", "Z2": "Z2 - Advanced IPR v8 - Professional Report", "ZPro": "ZPro - Nodal Analysis v8 - Professional Report", "ZESP": "ZESP - ESP Design v8 - Professional Report", "WellMind": "WellMind - DCA Forecast v8 - Professional Report", "FieldSense": "FieldSense - Field Monitoring v8 - Professional Report"}
+    title_map = {"Z1": "Z1 - Well Performance v8 - Professional Report", "Z2": "Z2 - Advanced IPR v8 - Professional Report", "ZPro": "ZPro - Nodal Analysis v8 - Professional Report", "ZESP": "ZESP - ESP Design v8 - Professional Report", "WellMind": "WellMind - DCA Forecast v8 - Professional Report", "FieldSense": "FieldSense - Field Monitoring v8 - Professional Report", "ZAssistant": "ZAssistant - AI Assistant v8 - Professional Report"}
     report_title = title_map.get(str(page_name).split("_")[0], f"{page_name} - Professional Report")
     _footer_skin = f"{float(_skin_live):.2f} (Tuned)" if _skin_live is not None else f"{GW.get('S','-')} (Initial)"
     if str(page_name).lower().startswith("z2"):
@@ -620,6 +631,8 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
         results_title = "2. RESULTS - WellMind DCA"
     elif str(page_name).lower().startswith("fieldsense"):
         results_title = "2. RESULTS - FieldSense Monitoring"
+    elif str(page_name).lower().startswith("zassistant"):
+        results_title = "2. RESULTS - ZAssistant Summary"
     else:
         results_title = "2. RESULTS - Darcy PI + Vogel IPR"
     html_report = f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{report_title} - {well_name}</title>
