@@ -1,4 +1,4 @@
-# utils.py - Z-PETROL v8.2 FINAL - LOCKED | Sidebar + Auth + Global Well + Chain
+# utils.py - Z-PETROL v8.3 FINAL - LOCKED | Sidebar + Auth + Global Well + Chain
 # CLEAN RULES:
 # 1. No reports.py. Single report = download_report() here.
 # 2. Input table = TRUE inputs only. No Bo / mu / PI in Input.
@@ -10,6 +10,8 @@
 # 8. v8.0 FIX: Tuning_Status mapped. Chart accepts Q-first df_curve [Q, Pwf].
 # 9. v8.2 FIX: _lookup for Z2 keys: pifromz1, tubingid, pwhthp, pisource, nodalstatus. Z2 chart title = Nodal - IPR vs VLP.
 #    Z2 Operating Point now shown in report chart (was Test only). Z2 IPR label = IPR (Vogel). Z1 unchanged.
+# 10. v8.3 FIX: Same Z2 report fixes applied to ZPro: chart title = Nodal - IPR vs VLP, IPR label = IPR (Vogel).
+#     Gap_to_Test mapped: unit STB/D, 0 decimals. Z1 / Z2 unchanged.
 import streamlit as st
 import pandas as pd
 
@@ -59,7 +61,7 @@ def check_password():
     with c1:
         login = st.button("Login →", type="primary", use_container_width=True, key="login_btn")
     with c2:
-        st.markdown('<div style="font-size:12.5px; color:#94A3B8; padding-top:10px; text-align:right;">v8.2.0 • 2026</div>', unsafe_allow_html=True)
+        st.markdown('<div style="font-size:12.5px; color:#94A3B8; padding-top:10px; text-align:right;">v8.3.0 • 2026</div>', unsafe_allow_html=True)
     st.markdown("</div>", unsafe_allow_html=True)
     st.markdown("""
     <div style="text-align:center; margin-top:16px; font-size:12.5px; color:#94A3B8; line-height:1.6;">
@@ -240,7 +242,6 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
         return None
 
     def _get_by_norm(want):
-        # v8.2: case-insensitive lookup, so Q_Nodal and Q_nodal both work
         for k, v in results_dict.items():
             if _norm(k) == want:
                 return v
@@ -290,6 +291,8 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
             "tubingid": ("in", "Tubing Inner Diameter"),
             "pwhthp": ("psi", "Wellhead / THP Pressure"),
             "nodalstatus": ("-", "Nodal - IPR ∩ VLP"),
+            # v8.3: ZPro Gap
+            "gaptotest": ("STB/D", "Q Nodal - Q Test"),
             "aof": ("STB/D", "Vogel Q at Pwf=0"), "qtest": ("STB/D", "Measured Test Rate"), "qo": ("STB/D", "Oil Rate"), "qmax": ("STB/D", "Vogel AOF"),
             "qb": ("STB/D", "Darcy Q at Pb = PI*(Pr-Pb)"),
             "qoperating": ("STB/D", "IPR ∩ VLP Intersection"), "qnodal": ("STB/D", "IPR ∩ VLP Intersection"),
@@ -339,7 +342,8 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
                 return f"{f:.2f}"
             if "pi" in nk:
                 return f"{f:.3f}"
-            if nk in ("aof", "qb", "qmax", "qtest", "qo", "qoperating", "qnodal"):
+            # v8.3: Gap_to_Test = 0 decimals, like all Q
+            if nk in ("aof", "qb", "qmax", "qtest", "qo", "qoperating", "qnodal", "gaptotest"):
                 return f"{f:,.0f}"
             if abs(f) >= 1000:
                 return f"{f:,.0f}"
@@ -409,7 +413,6 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
                 series.append((str(y_col), df_curve[x_col].astype(float).tolist(), df_curve[y_col].astype(float).tolist()))
             op = None
             _pn = str(page_name).lower()
-            # v8.2: Z2 also has Operating Point, not only ZPro / Nodal
             if ("zpro" in _pn) or ("nodal" in _pn) or ("z2" in _pn):
                 try:
                     q_op = _get_by_norm("qnodal")
@@ -453,8 +456,8 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
                     pts = " ".join([f"{X(x):.1f},{Y(y):.1f}" for x, y in zip(xs, ys)])
                     dash = 'stroke-dasharray="6,4"' if "VLP" in name else ""
                     polylines += f'<polyline points="{pts}" fill="none" stroke="{col}" stroke-width="2.5" stroke-linejoin="round" {dash} />'
-                    # v8.2: Z2 IPR is Vogel only, not Darcy + Vogel
-                    if "z2" in _pn and i == 0 and "VLP" not in name:
+                    # v8.3: Z2 + ZPro IPR is Vogel only, not Darcy + Vogel
+                    if ("z2" in _pn or "zpro" in _pn) and i == 0 and "VLP" not in name:
                         lbl = "IPR (Vogel)"
                     elif i == 0 and "VLP" not in name:
                         lbl = "IPR Curve - Darcy + Vogel"
@@ -487,8 +490,8 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
                     vv = (i / 4.0) * xmax
                     xx = X(vv)
                     grid += f'<line x1="{xx:.1f}" y1="{T}" x2="{xx:.1f}" y2="{H-B}" stroke="#E2E8F0" stroke-width="0.7" /><text x="{xx:.1f}" y="{H-B+14}" font-size="9" fill="#64748B" text-anchor="middle">{vv:,.0f}</text>'
-                # v8.2: Z2 chart title = Nodal
-                if "z2" in _pn:
+                # v8.3: Z2 + ZPro chart title = Nodal
+                if "z2" in _pn or "zpro" in _pn:
                     chart_title = "Nodal - IPR vs VLP"
                 elif "Z" in str(page_name) or "IPR" in str(page_name):
                     chart_title = "Inflow Performance Relationship - IPR"
@@ -536,7 +539,6 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
     title_map = {"Z1": "Z1 - Well Performance v8 - Professional Report", "Z2": "Z2 - Advanced IPR v8 - Professional Report", "ZPro": "ZPro - Nodal Analysis v8 - Professional Report", "ZESP": "ZESP - ESP Design v8 - Professional Report", "WellMind": "WellMind - DCA Forecast v8 - Professional Report", "FieldSense": "FieldSense - Workover Economics v8 - Professional Report"}
     report_title = title_map.get(str(page_name).split("_")[0], f"{page_name} - Professional Report")
     _footer_skin = f"{float(_skin_live):.2f} (Tuned)" if _skin_live is not None else f"{GW.get('S','-')} (Initial)"
-    # v8.2: Results section title per page
     if str(page_name).lower().startswith("z2"):
         results_title = "2. RESULTS - Nodal - IPR vs VLP"
     elif str(page_name).lower().startswith("zpro"):
