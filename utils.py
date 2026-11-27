@@ -1,4 +1,4 @@
-# utils.py - Z-PETROL v8.6 FINAL - LOCKED | Sidebar + Auth + Global Well + Chain
+# utils.py - Z-PETROL v8.7 FINAL - LOCKED | Sidebar + Auth + Global Well + Chain
 # CLEAN RULES:
 # 1. No reports.py. Single report = download_report() here.
 # 2. Input table = TRUE inputs only. No Bo / mu / PI in Input.
@@ -23,6 +23,12 @@
 #     _fmt: >=100 = 0 decimals (was 1 decimal -> 379.0, 800.0, 150.0). Now Actual=379, GOR=800, Breakthrough=150.
 #     _lookup: WellMind keys mapped - Actual/Expected/Gap=STB/D, Gap pct=%, Breakthrough=days, PI Used = Z1 Tuned or GW Manual.
 #     WellMind chart SKIPPED in report (time-based, NOT IPR). App chart is correct. Z1/Z2/ZPro/ZESP unchanged.
+# 14. v8.7 FIX: FieldSense report: Title = FieldSense - Field Monitoring (was Workover Economics).
+#     Results title = 2. RESULTS - FieldSense Monitoring (was Darcy PI + Vogel IPR).
+#     _lookup: FieldSense keys mapped - Q Live/Q Expected/Gap=STB/D, Gap pct=%, PI Live, Skin Live, Ps, GFR.
+#     _skin_live priority += skintunedz1, skinlive -> footer Skin: 2.20 (Tuned), NOT 5.0 (Initial).
+#     Chart title = FieldSense - Live vs Vogel, label = Expected Vogel.
+#     Diagnosis section filled from Status when FieldSense sends no diagnosis. Z1/Z2/ZPro/ZESP/WellMind unchanged.
 import streamlit as st
 import pandas as pd
 
@@ -72,7 +78,7 @@ def check_password():
     with c1:
         login = st.button("Login →", type="primary", use_container_width=True, key="login_btn")
     with c2:
-        st.markdown('<div style="font-size:12.5px; color:#94A3B8; padding-top:10px; text-align:right;">v8.6.0 • 2026</div>', unsafe_allow_html=True)
+        st.markdown('<div style="font-size:12.5px; color:#94A3B8; padding-top:10px; text-align:right;">v8.7.0 • 2026</div>', unsafe_allow_html=True)
     st.markdown("</div>", unsafe_allow_html=True)
     st.markdown("""
     <div style="text-align:center; margin-top:16px; font-size:12.5px; color:#94A3B8; line-height:1.6;">
@@ -259,7 +265,8 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
         return None
 
     _pi_live = _find_by_priority(["pituned", "piused", "pifromz1", "pi"])
-    _skin_live = _find_by_priority(["skintuned", "skintunedfromtest", "skin"])
+    # v8.7 FIX: FieldSense sends Skin_Tuned_Z1 (skintunedz1) + Skin_Live (skinlive)
+    _skin_live = _find_by_priority(["skintuned", "skintunedz1", "skinlive", "skintunedfromtest", "skin"])
     _t_live = _find_by_priority(["tresf", "tres", "t"])
 
     PVT_KEYS = {"bo", "boatpwf", "boatpwftest", "muo", "muoatpwf", "muoatpwftest", "mu", "muatpwftest", "rs", "rsatpwf", "rsatpwftest", "z", "zatpwf", "zatpwftest", "zfactor", "bg", "bgatpwf"}
@@ -308,7 +315,7 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
             "qoperating": ("STB/D", "IPR ∩ VLP Intersection"), "qnodal": ("STB/D", "IPR ∩ VLP Intersection"),
             "pwfoperating": ("psi", "IPR ∩ VLP"), "pwfnodal": ("psi", "IPR ∩ VLP"), "pwf": ("psi", "Flowing Bottomhole Pressure"),
             "pr": ("psi", "Reservoir Pressure"), "pb": ("psi", "Bubble Point Pressure"), "drawdown": ("psi", "Pr - Pwf"),
-            "skintuned": ("-", "Tuned Skin from Test"), "skin": ("-", "Skin Factor S"), "s": ("-", "Skin Factor S"),
+            "skintuned": ("-", "Tuned Skin from Test"), "skintunedz1": ("-", "Tuned Skin from Z1"), "skinlive": ("-", "Skin Live by Tuning"), "skin": ("-", "Skin Factor S"), "s": ("-", "Skin Factor S"),
             "efficiency": ("%", "Q / AOF * 100"), "wellefficiency": ("%", "Q / AOF * 100"),
             "flowregime": ("-", "Pr vs Pb - Reservoir Regime"), "regime": ("-", "Pr vs Pb - Reservoir Regime"),
             "tuningstatus": ("-", "Tuning: Skin Only - PROSPER"), "tunedbyskin": ("-", "Tuning: Skin Only - PROSPER"),
@@ -316,7 +323,6 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
             "npv": ("USD", "Net Present Value"), "payout": ("months", "Payback Period"),
             "pip": ("psi", "Pump Intake Pressure - Pwf - Depth x Grad"), "pippsi": ("psi", "Pump Intake Pressure - Pwf - Depth x Grad"),
             "pwfdesign": ("psi", "Vogel IPR at Q Design"), "pwfdesignpsi": ("psi", "Vogel IPR at Q Design"),
-            # v8.6 FIX: WellMind keys
             "actualnowbpd": ("STB/D", "Last Test Rate"),
             "expectedvogelbpd": ("STB/D", "Vogel Expected at Current Pwf"),
             "gapbpd": ("STB/D", "Expected - Actual"),
@@ -328,6 +334,18 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
             "breakthroughday": ("days", "Chan Breakthrough Day"),
             "wcnewcalcpct": ("%", "WC After Shut-off - Calculated"),
             "pwfcurrent": ("psi", "Current Flowing Pressure"),
+            # v8.7 FIX: FieldSense keys
+            "qlivebpd": ("STB/D", "Measured Live Rate"),
+            "qexpectedvogelbpd": ("STB/D", "Vogel Expected at Pwf Live"),
+            "qtestlibrarybpd": ("STB/D", "Measured Test Rate - Library"),
+            "pilivebpdpsi": ("bpd/psi", "PI Live by Skin Tuning"),
+            "pwflivepsi": ("psi", "Flowing Pressure Live"),
+            "psengineerpsi": ("psi", "Shut-in Pressure - Engineer"),
+            "aofbpd": ("STB/D", "Vogel Q at Pwf=0"),
+            "boatpwflive": ("RB/STB", "Vasquez-Beggs Bo at Pwf Live"),
+            "muoatpwflive": ("cp", "Vasquez-Beggs mu_o at Pwf Live"),
+            "gfrscfstb": ("scf/stb", "Gas Flared / Oil Total"),
+            "gasflaredmscfd": ("Mscf/d", "Gas Flared Total"),
         }
         if k in exact:
             return exact[k]
@@ -366,15 +384,14 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
                 return f"{f:.0f}"
             if "skin" in nk:
                 return f"{f:.2f}"
-            if nk in ("pip", "pippsi", "pwf", "pwfdesign", "pwfdesignpsi", "pr", "pb", "pwh", "pwhthp"):
+            if nk in ("pip", "pippsi", "pwf", "pwfdesign", "pwfdesignpsi", "pr", "pb", "pwh", "pwhthp", "pwflivepsi", "psengineerpsi"):
                 return f"{f:,.0f}"
-            if nk in ("pi", "pituned", "piused", "pifromz1", "pidarcy", "pimanual"):
+            if nk in ("pi", "pituned", "piused", "pifromz1", "pidarcy", "pimanual", "pilivebpdpsi"):
                 return f"{f:.3f}"
-            if nk in ("aof", "qb", "qmax", "qtest", "qo", "qoperating", "qnodal", "gaptotest", "actualnowbpd", "expectedvogelbpd", "gapbpd", "breakthroughday"):
+            if nk in ("aof", "qb", "qmax", "qtest", "qo", "qoperating", "qnodal", "gaptotest", "actualnowbpd", "expectedvogelbpd", "gapbpd", "breakthroughday", "qlivebpd", "qexpectedvogelbpd", "qtestlibrarybpd", "aofbpd"):
                 return f"{f:,.0f}"
             if abs(f) >= 1000:
                 return f"{f:,.0f}"
-            # v8.6 FIX: >=100 = 0 decimals, was 1 decimal -> 379.0, 800.0, 150.0
             if abs(f) >= 100:
                 return f"{f:,.0f}"
             return f"{f:,.4f}".rstrip("0").rstrip(".") if "." in f"{f:,.4f}" else f"{f:,.2f}"
@@ -414,13 +431,13 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
             disp_v_str = _fmt(disp_v, key=k)
         except Exception:
             disp_v_str = _html.escape(str(disp_v))
-            if unit in ("psi", "STB/D/psi", "STB/D", "%"):
+            # v8.7 FIX: keep % unit for Gap_pct (+0%), do NOT clear it to -
+            if unit in ("psi", "STB/D/psi", "STB/D"):
                 unit = "-"
         result_html += f"<tr><td>{_html.escape(_clean_label(k))}</td><td><b>{disp_v_str}</b></td><td>{unit}</td><td>{formula}</td></tr>"
 
     chart_html = ""
     try:
-        # v8.6 FIX: WellMind chart is time-based, NOT IPR. Skip utils chart.
         if "wellmind" in str(page_name).lower():
             df_curve = pd.DataFrame({"_skip": []})
         else:
@@ -496,6 +513,8 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
                     polylines += f'<polyline points="{pts}" fill="none" stroke="{col}" stroke-width="2.5" stroke-linejoin="round" {dash} />'
                     if _is_zesp and i == 0:
                         lbl = "Pump Curve (Approx)"
+                    elif "fieldsense" in _pn and i == 0:
+                        lbl = "Expected Vogel"
                     elif ("z2" in _pn or "zpro" in _pn) and i == 0 and "VLP" not in name:
                         lbl = "IPR (Vogel)"
                     elif i == 0 and "VLP" not in name:
@@ -532,6 +551,8 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
                     grid += f'<line x1="{xx:.1f}" y1="{T}" x2="{xx:.1f}" y2="{H-B}" stroke="#E2E8F0" stroke-width="0.7" /><text x="{xx:.1f}" y="{H-B+14}" font-size="9" fill="#64748B" text-anchor="middle">{vv:,.0f}</text>'
                 if _is_zesp:
                     chart_title = "ESP - Pump Curve - Head vs Rate"
+                elif "fieldsense" in _pn:
+                    chart_title = "FieldSense - Live vs Vogel"
                 elif "z2" in _pn or "zpro" in _pn:
                     chart_title = "Nodal - IPR vs VLP"
                 elif "Z" in str(page_name) or "IPR" in str(page_name):
@@ -559,6 +580,14 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
         sev = diag_items.get("severity", "-")
         diag = diag_items.get("diagnosis", "-")
         act = diag_items.get("action", diag_items.get("recommendation", "-"))
+        # v8.7 FIX: FieldSense sends Status only, no Diagnosis/Action -> fill from Status
+        if "fieldsense" in str(page_name).lower():
+            if str(diag) in ("-", "OK"):
+                diag = f"Q Live vs Vogel Expected - {stt}"
+            if str(act) in ("-", "OK"):
+                act = "Continue monitoring. Check WellMind for fault diagnosis." if "NORMAL" not in str(stt).upper() else "Continue monitoring - On target."
+            if str(sev) == "-":
+                sev = "NORMAL" if "NORMAL" in str(stt).upper() else ("CRITICAL" if "CRITICAL" in str(stt).upper() else "WARNING")
         gas = diag_items.get("gashandling", "")
         diag_html = f"""
         <div class="sec-title">4. ANOMALY &amp; GAS HANDLING</div>
@@ -578,7 +607,7 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
     except Exception:
         skin_note = ""
     now_str = datetime.now().strftime('%Y-%m-%d %H:%M')
-    title_map = {"Z1": "Z1 - Well Performance v8 - Professional Report", "Z2": "Z2 - Advanced IPR v8 - Professional Report", "ZPro": "ZPro - Nodal Analysis v8 - Professional Report", "ZESP": "ZESP - ESP Design v8 - Professional Report", "WellMind": "WellMind - DCA Forecast v8 - Professional Report", "FieldSense": "FieldSense - Workover Economics v8 - Professional Report"}
+    title_map = {"Z1": "Z1 - Well Performance v8 - Professional Report", "Z2": "Z2 - Advanced IPR v8 - Professional Report", "ZPro": "ZPro - Nodal Analysis v8 - Professional Report", "ZESP": "ZESP - ESP Design v8 - Professional Report", "WellMind": "WellMind - DCA Forecast v8 - Professional Report", "FieldSense": "FieldSense - Field Monitoring v8 - Professional Report"}
     report_title = title_map.get(str(page_name).split("_")[0], f"{page_name} - Professional Report")
     _footer_skin = f"{float(_skin_live):.2f} (Tuned)" if _skin_live is not None else f"{GW.get('S','-')} (Initial)"
     if str(page_name).lower().startswith("z2"):
@@ -589,6 +618,8 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
         results_title = "2. RESULTS - ESP Design"
     elif str(page_name).lower().startswith("wellmind"):
         results_title = "2. RESULTS - WellMind DCA"
+    elif str(page_name).lower().startswith("fieldsense"):
+        results_title = "2. RESULTS - FieldSense Monitoring"
     else:
         results_title = "2. RESULTS - Darcy PI + Vogel IPR"
     html_report = f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{report_title} - {well_name}</title>
