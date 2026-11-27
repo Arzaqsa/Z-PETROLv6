@@ -1,10 +1,11 @@
-# utils.py - Z-PETROL v7 | Sidebar + Auth + Global Well + Chain - CLEAN v7.6
+# utils.py - Z-PETROL v7 | Sidebar + Auth + Global Well + Chain - CLEAN v7.6.1
 # CLEAN RULES:
 # 1. No reports.py. Single report = download_report() here.
 # 2. Input table = TRUE inputs only. No Bo / mu / PI in Input. Bo/mu/PI are Results (PVT / Tuning).
 # 3. download_report() = Display only. It NEVER calculates PI. It reads results_dict.
 # 4. PI priority: PI_Tuned > PI_Used > PI. Never first key starting with "pi".
 # 5. v7.6: Chart = PROSPER-Style, Y inverted (0 top, Pr bottom). PVT in 1.5 section. Diagnosis in section 4.
+# 6. v7.6.1 FIX: Qb unit = STB/D. Efficiency = 1 decimal. Regime duplicate removed. Skin footer = 1 decimal.
 import streamlit as st
 import pandas as pd
 
@@ -215,13 +216,12 @@ def sidebar_global_well():
         st.caption(f"Pr {GW['Pr']:.0f} | Q_test {GW['Q_test']:.0f} | PI {GW['PI']:.2f} | Pb {GW['Pb']:.0f}")
     return active, GW, mode_chain
 
-# --- PROFESSIONAL A4 REPORT - v7.6 - PROSPER Chart + Clean Sections ---
-# v7.6 changes ONLY in download_report():
-# 1. Chart = PROSPER-Style, Y inverted (0 top, Pr bottom) like v3.1 screenshot. Curve goes UP as Q increases.
-# 2. PVT split out of Results into 1.5 PVT section. Input = true inputs only.
-# 3. Diagnosis / Anomaly = separate section 4, only if page sends it. No other change.
-# Signature UNCHANGED: download_report(well_name, page_name, GW, results_dict, df_curve)
-# diagnosis is optional, so old 6 pages keep working with 5 args.
+# --- PROFESSIONAL A4 REPORT - v7.6.1 - PROSPER Chart + Clean Sections ---
+# v7.6.1 FIXES over v7.6:
+# 1. Qb unit = STB/D (was "-")
+# 2. Efficiency = 1 decimal (was 51.2979), T_res = 0 decimal, Skin = 2 decimals
+# 3. Regime duplicate removed: if Flow_Regime + Regime both sent, Regime is dropped
+# 4. Footer Skin = 1 decimal, e.g. 2.2 (Tuned), never raw float
 def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=None):
     from datetime import datetime
     import html as _html
@@ -265,6 +265,11 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
         for k, v in diagnosis.items():
             diag_items[_norm(k)] = v
 
+    # --- v7.6.1: Drop duplicate Regime if Flow_Regime exists ---
+    _norm_keys = [_norm(k) for k, _ in result_items]
+    if "flowregime" in _norm_keys and "regime" in _norm_keys:
+        result_items = [(k, v) for k, v in result_items if _norm(k) != "regime"]
+
     def _lookup(key):
         k = _norm(key)
         exact = {
@@ -277,6 +282,7 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
             "pi": ("STB/D/psi", "kh / [141.2*Bo*mu*(ln(re/rw)-0.75+S)]"), "pidarcy": ("STB/D/psi", "kh / [141.2*Bo*mu*(ln(re/rw)-0.75+S)]"),
             "piused": ("STB/D/psi", "Tuned PI - Skin Only"), "pituned": ("STB/D/psi", "Tuned PI - Skin Only"),
             "aof": ("STB/D", "Vogel Q at Pwf=0"), "qtest": ("STB/D", "Measured Test Rate"), "qo": ("STB/D", "Oil Rate"), "qmax": ("STB/D", "Vogel AOF"),
+            "qb": ("STB/D", "Darcy Q at Pb = PI*(Pr-Pb)"), "qb": ("STB/D", "Darcy Q at Pb = PI*(Pr-Pb)"),
             "qoperating": ("STB/D", "IPR ∩ VLP Intersection"), "qnodal": ("STB/D", "IPR ∩ VLP Intersection"),
             "pwfoperating": ("psi", "IPR ∩ VLP"), "pwfnodal": ("psi", "IPR ∩ VLP"), "pwf": ("psi", "Flowing Bottomhole Pressure"),
             "pr": ("psi", "Reservoir Pressure"), "pb": ("psi", "Bubble Point Pressure"), "drawdown": ("psi", "Pr - Pwf"),
@@ -310,9 +316,18 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
                 return "Darcy + Vogel (Composite)"
         return v
 
-    def _fmt(v):
+    def _fmt(v, key=None):
+        # v7.6.1: Formatting by key, not one rule for all.
+        # Efficiency -> 1 decimal, T_res -> 0 decimal, Skin -> 2 decimals.
         try:
             f = float(v)
+            nk = str(key or "").lower().replace(" ", "").replace("_", "")
+            if "efficiency" in nk:
+                return f"{f:.1f}"
+            if nk in ("tres", "tresf", "t"):
+                return f"{f:.0f}"
+            if "skin" in nk:
+                return f"{f:.2f}"
             if abs(f) >= 1000:
                 return f"{f:,.0f}"
             if abs(f) >= 100:
@@ -321,7 +336,7 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
         except Exception:
             return str(v)
 
-    # --- 1. INPUT - TRUE inputs only, 6 rows ---
+    # --- 1. INPUT - TRUE inputs only, 6 rows. No Bo / mu / PI here. ---
     input_pairs = [
         ("Reservoir Pressure Pr", f"{_fmt(GW.get('Pr','-'))} psi", "Bubble Point Pb", f"{_fmt(GW.get('Pb','-'))} psi"),
         ("Bottom Hole Pressure Pwf", f"{_fmt(GW.get('Pwf','-'))} psi", "Flow Rate Q", f"{_fmt(GW.get('Q_test','-'))} STB/D"),
@@ -342,9 +357,9 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
             lu, lf = _lookup(left[0])
             if right[0] is not None:
                 ru, rf = _lookup(right[0])
-                rows += f"<tr><td>{_html.escape(_clean_label(left[0]))}</td><td><b>{_fmt(_clean_value(left[0], left[1]))} {lu}</b></td><td>{_html.escape(_clean_label(right[0]))}</td><td><b>{_fmt(_clean_value(right[0], right[1]))} {ru}</b></td></tr>"
+                rows += f"<tr><td>{_html.escape(_clean_label(left[0]))}</td><td><b>{_fmt(_clean_value(left[0], left[1]), key=left[0])} {lu}</b></td><td>{_html.escape(_clean_label(right[0]))}</td><td><b>{_fmt(_clean_value(right[0], right[1]), key=right[0])} {ru}</b></td></tr>"
             else:
-                rows += f"<tr><td>{_html.escape(_clean_label(left[0]))}</td><td><b>{_fmt(_clean_value(left[0], left[1]))} {lu}</b></td><td></td><td></td></tr>"
+                rows += f"<tr><td>{_html.escape(_clean_label(left[0]))}</td><td><b>{_fmt(_clean_value(left[0], left[1]), key=left[0])} {lu}</b></td><td></td><td></td></tr>"
         pvt_html = f'<div class="sec-title">1.5 PVT AT Pwf - Vasquez-Beggs + DAK</div><table><tr><th>Property</th><th>Value</th><th>Property</th><th>Value</th></tr>{rows}</table>'
 
     # --- 2. RESULTS - as sent by page ---
@@ -354,7 +369,7 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
         disp_v = _clean_value(k, v)
         try:
             float(disp_v)
-            disp_v_str = _fmt(disp_v)
+            disp_v_str = _fmt(disp_v, key=k)
         except Exception:
             disp_v_str = _html.escape(str(disp_v))
             if unit in ("psi", "STB/D/psi", "STB/D", "%"):
