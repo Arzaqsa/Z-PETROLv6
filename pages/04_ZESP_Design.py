@@ -8,7 +8,7 @@
 # 6. v8 FIX: Pump curve normalized /0.55, so Head @ BEP = Head_per_Stage @ BEP exactly.
 #    v7 bug: at BEP factor was 0.55, Stages were ~2x too many.
 # 7. v8 FIX: T_res from GW T_F (180 F), NOT 80 + Depth*0.015. Same PVT as Z1/Z2/ZPro.
-# 8. Professional Layout: Header + Audit + KPI + Chart + Table + Report
+# 8. Professional Layout: Header + Audit + KPI Cards (ZPro-Style) + Chart + Table + Report
 import streamlit as st
 import numpy as np
 import pandas as pd
@@ -55,6 +55,13 @@ else:
     Q_default = float(Q_test) if Q_test > 0 else 1200.0
     Q_source = f"From Q_test ({Q_default:.0f}) - Well DEAD naturally, ESP will lift it"
 
+# --- ZPro-Style KPI Card helper - same as ZPro ---
+def _kpi(label, value, sub):
+    return f"<div style='background:white; border:1px solid #E2E8F0; border-radius:12px; padding:14px 16px; margin-bottom:10px; box-shadow:0 1px 3px rgba(15,23,42,0.06);'><div style='font-size:11px; letter-spacing:1px; color:#1E3A8A; font-weight:700; text-transform:uppercase;'>{label}</div><div style='font-size:28px; font-weight:800; color:#0F172A; margin:6px 0 2px 0; line-height:1.1;'>{value}</div><div style='font-size:12px; color:#64748B;'>{sub}</div></div>"
+
+def _section(title):
+    st.markdown(f"<div style='background:#1E3A8A; color:white; font-size:13px; font-weight:800; padding:8px 12px; border-radius:8px; margin:16px 0 10px 0;'>{title}</div>", unsafe_allow_html=True)
+
 st.markdown(f"""
 <div style="background: linear-gradient(135deg,#0F172A,#1E3A8A); padding:22px; border-radius:12px; color:white;">
   <div style="display:flex; justify-content:space-between; align-items:center;">
@@ -86,7 +93,6 @@ if has_error:
 
 with st.sidebar:
     st.header("ESP Design Inputs")
-    # v8: T_res from GW, same as Z1/Z2/ZPro. NOT gradient.
     T_res = st.number_input("T_res (F)", value=float(GW.get("T_F", 180.0)), step=5.0, key="esp_Tres", help="From Global Well T_F, same as Z1/Z2/ZPro.")
     gas_gravity = st.number_input("Gas Gravity", value=float(GW.get("gas_gravity", 0.75)), step=0.01, key="esp_gg")
     Q_design = st.number_input("Q Design / Q Target (bpd) - YOU Choose", value=float(Q_default), step=50.0, key="esp_Q", help="Target rate YOU want to lift. Default is smart logic above.")
@@ -106,7 +112,6 @@ with st.sidebar:
     motor_pf = st.number_input("Power Factor", value=0.85, step=0.01, key="esp_pf")
     st.caption("By Arzaq Altairy")
 
-# FIXED v8.1: removed extra ) at end - this was the SyntaxError
 Pwf_design = float(vogel_pwf(Pr, Pb, PI_used, Q_design)) if Q_design > 0 else float(Pr)
 depth_perf = Depth
 delta_depth = max(0.0, depth_perf - pump_depth)
@@ -143,7 +148,6 @@ head_pwh = pwh_input / (0.433 * SG_mix) if SG_mix > 0 else 0
 head_pip = PIP / (0.433 * SG_mix) if SG_mix > 0 else 0
 TDH = max(0.0, head_pwh + pump_depth - head_pip + h_f)
 
-# v8: Normalized pump curve. At x=1, factor = 1.0 exactly.
 def _pump_factor(x):
     return max(0.2, (1.15 - 0.35 * x - 0.25 * x ** 2) / 0.55)
 
@@ -163,16 +167,26 @@ st.session_state["chain_ESP_Stages"] = float(n_stages)
 st.session_state["chain_ESP_BHP"] = float(BHP_shaft)
 st.session_state["chain_ESP_kW"] = float(kW_elec)
 
+# --- KPI - ZPro-Style Cards ---
+_section("ESP DESIGN - RESULTS")
 c1, c2, c3, c4 = st.columns(4)
-c1.metric("Q Design", f"{Q_design:.0f} bpd")
-c2.metric("Pwf Design (IPR)", f"{Pwf_design:.0f} psi")
-c3.metric("PIP", f"{PIP:.0f} psi")
-c4.metric("TDH", f"{TDH:,.0f} ft")
+with c1:
+    st.markdown(_kpi("Q Design", f"{Q_design:.0f}", "bpd - From ZPro Nodal"), unsafe_allow_html=True)
+with c2:
+    st.markdown(_kpi("Pwf Design (IPR)", f"{Pwf_design:.0f}", "psi - Vogel IPR"), unsafe_allow_html=True)
+with c3:
+    st.markdown(_kpi("PIP", f"{PIP:.0f}", "psi - Pump Intake"), unsafe_allow_html=True)
+with c4:
+    st.markdown(_kpi("TDH", f"{TDH:,.0f}", "ft - Total Dynamic Head"), unsafe_allow_html=True)
 c1b, c2b, c3b, c4b = st.columns(4)
-c1b.metric("Stages", f"{n_stages}")
-c2b.metric("Head/Stage @ Q", f"{head_per_stage:.1f} ft")
-c3b.metric("BHP Shaft", f"{BHP_shaft:.1f} HP")
-c4b.metric("Amps (Corrected)", f"{amps:.1f} A")
+with c1b:
+    st.markdown(_kpi("Stages", f"{n_stages}", "TDH / Head per Stage"), unsafe_allow_html=True)
+with c2b:
+    st.markdown(_kpi("Head/Stage @ Q", f"{head_per_stage:.1f}", "ft - At Q Design"), unsafe_allow_html=True)
+with c3b:
+    st.markdown(_kpi("BHP Shaft", f"{BHP_shaft:.1f}", "HP - Shaft Power"), unsafe_allow_html=True)
+with c4b:
+    st.markdown(_kpi("Amps (Corrected)", f"{amps:.1f}", "A - Motor Current"), unsafe_allow_html=True)
 st.caption(f"Friction = {h_f:.0f} ft (NO cap) | SG_mix={SG_mix:.2f} | Grad_mix={grad_mix:.3f} psi/ft | Bo={Bo:.3f} | Rs@PIP={Rs_pip:.0f} | HHP={HHP:.1f} | kW elec={kW_elec:.1f} | Pump at {x*100:.0f}% of BEP | Source: {Q_source}")
 if x < 0.6 or x > 1.2:
     st.warning(f"Pump operating at {x*100:.0f}% of BEP - Outside 60-120% range. Select different pump size.")
@@ -181,6 +195,7 @@ if amps > 100:
 if PIP < 100:
     st.warning(f"PIP {PIP:.0f} psi low - Risk of gas locking. Consider deeper pump setting or gas separator.")
 
+_section("ESP PUMP CURVE")
 Qc = np.linspace(0, q_bep * 1.6, 50)
 head_c = head_at_BEP * np.array([_pump_factor(q / q_bep) for q in Qc]) * n_stages
 fig = go.Figure()
@@ -190,6 +205,7 @@ fig.add_trace(go.Scatter(x=[q_bep], y=[head_at_BEP * n_stages], mode="markers", 
 fig.update_layout(title=f"ESP Pump Curve - {active} (Approximate)", xaxis_title="Q (bpd)", yaxis_title="Head (ft)", template="plotly_white", height=400, legend=dict(orientation="h", y=-0.15))
 st.plotly_chart(fig, use_container_width=True)
 
+_section("PUMP TABLE")
 df = pd.DataFrame({"Q (bpd)": np.round(Qc, 0), "Head Available (ft)": np.round(head_c, 0)})
 st.dataframe(df.iloc[::5], use_container_width=True, hide_index=True)
 st.caption("Method: PIP from Vogel IPR, TDH = (Pwh + Friction - PIP)/(0.433*SG) + Depth, No Friction cap, Motor Eff once. For final selection use vendor catalog. Core: core_physics.py v8.1")
