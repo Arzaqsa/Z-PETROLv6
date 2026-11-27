@@ -1,4 +1,4 @@
-# utils.py - Z-PETROL v8.10 FINAL - LOCKED | Sidebar + Auth + Global Well + Chain
+# utils.py - Z-PETROL v8.11 FINAL - LOCKED | Sidebar + Auth + Global Well + Chain
 # CLEAN RULES:
 # 1. No reports.py. Single report = download_report() here.
 # 2. Input table = TRUE inputs only. No Bo / mu / PI in Input.
@@ -37,6 +37,9 @@
 #     No calculation, no IPR, no VLP, no Z1/Z2/ZPro/ZESP/WellMind/FieldSense/ZAssistant logic changed. Z2 code untouched.
 # 17. v8.10 FIX: ZESP report chart ONLY - Operating Point (Q Design, TDH) + TDH horizontal line now drawn from results.
 #     Reads Q_Design_bpd + TDH_ft that ZESP already sends. No ZESP calculation changed. Z1/Z2/ZPro/WellMind/FieldSense/ZAssistant unchanged.
+# 18. v8.11 FIX: ZESP report chart ONLY - Cut flat tail (display only). Truncate curve at first point reaching min Head.
+#     Cause: ZESP _pump_factor = max(0.2, ...) creates non-physical horizontal tail. No ZESP calc, no TDH/Stages changed.
+#     Z1/Z2/ZPro/WellMind/FieldSense/ZAssistant unchanged. Label untouched.
 import streamlit as st
 import pandas as pd
 
@@ -86,7 +89,7 @@ def check_password():
     with c1:
         login = st.button("Login →", type="primary", use_container_width=True, key="login_btn")
     with c2:
-        st.markdown('<div style="font-size:12.5px; color:#94A3B8; padding-top:10px; text-align:right;">v8.10.0 • 2026</div>', unsafe_allow_html=True)
+        st.markdown('<div style="font-size:12.5px; color:#94A3B8; padding-top:10px; text-align:right;">v8.11.0 • 2026</div>', unsafe_allow_html=True)
     st.markdown("</div>", unsafe_allow_html=True)
     st.markdown("""
     <div style="text-align:center; margin-top:16px; font-size:12.5px; color:#94A3B8; line-height:1.6;">
@@ -470,6 +473,17 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
             if q_col is None:
                 q_col = cols[0]
             df_curve = df_curve[df_curve[q_col].astype(float) > 0].reset_index(drop=True)
+            # v8.11 FIX: ZESP flat tail ONLY. Display only. Cut at first point reaching min Head.
+            # ZESP _pump_factor = max(0.2, ...) creates non-physical horizontal tail. Z1/Z2/ZPro untouched.
+            if "zesp" in str(page_name).lower() and len(df_curve) >= 3:
+                try:
+                    _y_vals = df_curve.iloc[:, 1].astype(float).tolist()
+                    _y_min = min(_y_vals)
+                    _cut_idx = next(i for i, _v in enumerate(_y_vals) if _v <= _y_min + 1.0)
+                    if _cut_idx >= 5:
+                        df_curve = df_curve.iloc[:_cut_idx + 1].reset_index(drop=True)
+                except Exception:
+                    pass
             if "q" in str(cols[0]).lower():
                 x_col, y_cols = cols[0], cols[1:]
             else:
