@@ -1,24 +1,21 @@
-# app.py - Z-PETROL v7 | Main Hub - Professional UI - English Only
-# CLEAN v7.4.5: No reports.py, No calculation here. Hub = Display only.
+# app.py - Z-PETROL v8.0 FINAL - LOCKED | Main Hub
+# CLEAN: No reports.py, No calculation here. Hub = Display only.
 # PI Rule: Chain PI (from Z1) overrides GW PI. Hub never reads GW PI directly.
 import streamlit as st
 import sys, os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-# --- 1. PAGE CONFIG - Must be first ---
 st.set_page_config(
-    page_title="Z-PETROL v7 | Well Performance System",
+    page_title="Z-PETROL v8 | Well Performance System",
     layout="wide",
     page_icon="🛢️",
     initial_sidebar_state="expanded"
 )
 
-# --- LOGIN - From utils.py ONLY, do NOT duplicate it here ---
 from utils import check_password, sidebar_global_well
 if not check_password():
     st.stop()
 
-# --- 2. PROFESSIONAL CSS - Unified Design System ---
 st.markdown("""
 <style>
     #MainMenu {visibility: hidden;}
@@ -71,15 +68,13 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-# --- 4. GLOBAL WELL ---
 active, GW, mode_chain = sidebar_global_well()
 
-# --- 5. HERO ---
 st.markdown(f"""
 <div class="hero">
   <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:12px;">
     <div>
-      <h1>🛢️ Z-PETROL <span style="font-weight:300; opacity:0.9;">v7</span></h1>
+      <h1>🛢️ Z-PETROL <span style="font-weight:300; opacity:0.9;">v8</span></h1>
       <p>Integrated Well Performance System &nbsp;|&nbsp; IPR &nbsp;•&nbsp; Nodal &nbsp;•&nbsp; ESP &nbsp;•&nbsp; DCA &nbsp;•&nbsp; Economics</p>
       <p style="font-size:13px; opacity:0.8;">Darcy + Vogel &nbsp;|&nbsp; Skin Tuning &nbsp;|&nbsp; Chain: Z1 → Z2 → ZPro → ZESP → WellMind → FieldSense</p>
     </div>
@@ -91,10 +86,6 @@ st.markdown(f"""
 </div>
 """, unsafe_allow_html=True)
 
-# --- 6. KPI CARDS - CLEAN v7.4.5: PI from Chain first, GW second ---
-# FIX: Hub must NOT trust GW['PI'] blindly. Chain is owner of tuned PI.
-# sidebar_global_well() already applies Chain to GW, but we double-check here
-# so Hub stays correct even if sidebar logic changes later.
 _chain_pi = st.session_state.get("chain_PI", None)
 if _chain_pi is not None:
     try:
@@ -107,9 +98,9 @@ else:
     pi_val = GW.get('PI', '-')
     pi_source = "Manual"
 
-# Format PI to 2 decimals for display, keep '-' if missing
+# v8.0: PI 3 decimals everywhere - Hub = Z1 = Report
 try:
-    pi_display = f"{float(pi_val):.2f}"
+    pi_display = f"{float(pi_val):.3f}"
 except Exception:
     pi_display = str(pi_val)
 
@@ -138,7 +129,6 @@ else:
 st.markdown("### Choose Module")
 st.caption("Each app uses Common Well Inputs + its own App-Specific Inputs. Select from the left sidebar or the cards below.")
 
-# --- 7. APP CARDS ---
 r1c1, r1c2, r1c3 = st.columns(3)
 with r1c1:
     st.markdown('<div class="app-card"><span class="app-tag tag-blue">01 • PERFORMANCE</span><h3>Z1 - Well Performance</h3><p>IPR Curve - Darcy above Pb / Vogel below Pb + Skin Tuning. Starting point for every well.</p></div>', unsafe_allow_html=True)
@@ -159,11 +149,10 @@ st.markdown("---")
 st.markdown("### Assistant")
 st.info("07 Assistant - Ask about your well. The Assistant reads results from all apps and gives one integrated recommendation.")
 
-# --- 8. FOOTER - Contact ---
 st.markdown("""
 <div class="footer">
   <div>
-    <b>Z-PETROL v7</b> &nbsp;|&nbsp; By <b>Eng. Arzaq Al-Tairy</b><br>
+    <b>Z-PETROL v8</b> &nbsp;|&nbsp; By <b>Eng. Arzaq Al-Tairy</b><br>
     Ministry of Oil & Minerals - Yemen
   </div>
   <div style="text-align:right;">
@@ -172,6 +161,4 @@ st.markdown("""
   </div>
 </div>
 """, unsafe_allow_html=True)
-
-# FIX v7.4.5: Removed stale "Reports: report.py" - reports.py is deleted. Single report = utils.py
-st.caption("Core: core_physics.py | Utils: utils.py | Pages: pages/ | v7 - Unified UI")
+st.caption("Core: core_physics.py | Utils: utils.py | Pages: pages/ | v8 - Unified UI")
