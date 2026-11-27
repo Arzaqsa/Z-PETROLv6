@@ -1,4 +1,4 @@
-# utils.py - Z-PETROL v8.9 FINAL - LOCKED | Sidebar + Auth + Global Well + Chain
+# utils.py - Z-PETROL v8.10 FINAL - LOCKED | Sidebar + Auth + Global Well + Chain
 # CLEAN RULES:
 # 1. No reports.py. Single report = download_report() here.
 # 2. Input table = TRUE inputs only. No Bo / mu / PI in Input.
@@ -35,6 +35,8 @@
 #     ZAssistant chart SKIPPED in report (summary row, NOT IPR). Z1/Z2/ZPro/ZESP/WellMind/FieldSense unchanged.
 # 16. v8.9 FIX: Z2/ZPro report chart labels ONLY - Test label above, Operating label below, Pb label shifted if close.
 #     No calculation, no IPR, no VLP, no Z1/Z2/ZPro/ZESP/WellMind/FieldSense/ZAssistant logic changed. Z2 code untouched.
+# 17. v8.10 FIX: ZESP report chart ONLY - Operating Point (Q Design, TDH) + TDH horizontal line now drawn from results.
+#     Reads Q_Design_bpd + TDH_ft that ZESP already sends. No ZESP calculation changed. Z1/Z2/ZPro/WellMind/FieldSense/ZAssistant unchanged.
 import streamlit as st
 import pandas as pd
 
@@ -84,7 +86,7 @@ def check_password():
     with c1:
         login = st.button("Login →", type="primary", use_container_width=True, key="login_btn")
     with c2:
-        st.markdown('<div style="font-size:12.5px; color:#94A3B8; padding-top:10px; text-align:right;">v8.9.0 • 2026</div>', unsafe_allow_html=True)
+        st.markdown('<div style="font-size:12.5px; color:#94A3B8; padding-top:10px; text-align:right;">v8.10.0 • 2026</div>', unsafe_allow_html=True)
     st.markdown("</div>", unsafe_allow_html=True)
     st.markdown("""
     <div style="text-align:center; margin-top:16px; font-size:12.5px; color:#94A3B8; line-height:1.6;">
@@ -324,7 +326,8 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
             "efficiency": ("%", "Q / AOF * 100"), "wellefficiency": ("%", "Q / AOF * 100"),
             "flowregime": ("-", "Pr vs Pb - Reservoir Regime"), "regime": ("-", "Pr vs Pb - Reservoir Regime"),
             "tuningstatus": ("-", "Tuning: Skin Only - PROSPER"), "tunedbyskin": ("-", "Tuning: Skin Only - PROSPER"),
-            "tdh": ("ft", "Total Dynamic Head"), "stages": ("-", "TDH / Head per Stage"), "amps": ("A", "Motor Current"), "hp": ("HP", "Motor Power"),
+            "tdh": ("ft", "Total Dynamic Head"), "tdhft": ("ft", "Total Dynamic Head"), "tdhactualft": ("ft", "TDH Actual - Stages x Head per Stage"),
+            "stages": ("-", "TDH / Head per Stage"), "amps": ("A", "Motor Current"), "hp": ("HP", "Motor Power"),
             "npv": ("USD", "Net Present Value"), "payout": ("months", "Payback Period"),
             "pip": ("psi", "Pump Intake Pressure - Pwf - Depth x Grad"), "pippsi": ("psi", "Pump Intake Pressure - Pwf - Depth x Grad"),
             "pwfdesign": ("psi", "Vogel IPR at Q Design"), "pwfdesignpsi": ("psi", "Vogel IPR at Q Design"),
@@ -350,7 +353,8 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
             "muoatpwflive": ("cp", "Vasquez-Beggs mu_o at Pwf Live"),
             "gfrscfstb": ("scf/stb", "Gas Flared / Oil Total"),
             "gasflaredmscfd": ("Mscf/d", "Gas Flared Total"),
-            # v8.8 FIX: ZAssistant keys
+            "qdesignbpd": ("STB/D", "Q Design - Target Rate"),
+            "qdesign": ("STB/D", "Q Design - Target Rate"),
             "qnodalbpd": ("STB/D", "IPR ∩ VLP Intersection"),
             "pwfnodalpsi": ("psi", "IPR ∩ VLP"),
             "qvogelatpwftestbpd": ("STB/D", "Vogel Q at Pwf Test"),
@@ -451,7 +455,6 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
 
     chart_html = ""
     try:
-        # v8.8 FIX: WellMind + ZAssistant charts are NOT IPR. Skip utils chart.
         if "wellmind" in str(page_name).lower() or "zassistant" in str(page_name).lower():
             df_curve = pd.DataFrame({"_skip": []})
         else:
@@ -491,6 +494,19 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
                         p_op = st.session_state.get("chain_Pwf_nodal")
                     if q_op is not None and p_op is not None:
                         op = (float(q_op), float(p_op))
+                except Exception:
+                    op = None
+            # v8.10 FIX: ZESP Operating Point from ZESP results only. Display only.
+            if _is_zesp:
+                try:
+                    q_op = _get_by_norm("qdesignbpd")
+                    if q_op is None:
+                        q_op = _get_by_norm("qdesign")
+                    p_op = _get_by_norm("tdhft")
+                    if p_op is None:
+                        p_op = _get_by_norm("tdh")
+                    if q_op is not None and p_op is not None:
+                        op = (float(str(q_op).replace(",", "").replace("%", "")), float(str(p_op).replace(",", "").replace("%", "")))
                 except Exception:
                     op = None
             try:
@@ -536,7 +552,6 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
                     else:
                         lbl = name
                     legend += f'<span style="margin-right:10px; font-size:9px;"><span style="display:inline-block; width:14px; height:2px; background:{col}; vertical-align:middle;"></span> {_html.escape(lbl)}</span>'
-                # v8.9 FIX: Pb label shifted if it collides with Operating/Test labels. Display only.
                 pb_line = ""
                 if not _is_zesp:
                     try:
@@ -552,7 +567,13 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
                             pb_line = f'<line x1="{L}" y1="{Y(pb):.1f}" x2="{W-R}" y2="{Y(pb):.1f}" stroke="#16A34A" stroke-width="1.2" stroke-dasharray="5,4" /><text x="{W-R-2}" y="{_pb_label_y:.1f}" font-size="9" fill="#16A34A" text-anchor="end">Pb = {pb:,.0f} psi</text>'
                     except Exception:
                         pass
-                # v8.9 FIX: Test above, Operating below - no overlap. Display only.
+                # v8.10 FIX: ZESP TDH line. Display only.
+                tdh_line = ""
+                if _is_zesp and op is not None:
+                    try:
+                        tdh_line = f'<line x1="{L}" y1="{Y(op[1]):.1f}" x2="{W-R}" y2="{Y(op[1]):.1f}" stroke="#D97706" stroke-width="1.2" stroke-dasharray="5,4" /><text x="{W-R-2}" y="{min(max(Y(op[1])-4, T+8), H-B-4):.1f}" font-size="9" fill="#D97706" text-anchor="end">TDH = {op[1]:,.0f} ft</text>'
+                    except Exception:
+                        tdh_line = ""
                 test_dot = ""
                 if qt is not None:
                     lx = min(X(qt) + 8, W - R - 140)
@@ -569,7 +590,11 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
                     if qt is not None and abs(Y(op[1]) - Y(pt)) < 24:
                         _op_label_y = Y(op[1]) + 26
                     _op_label_y = min(max(_op_label_y, T + 8), H - B - 4)
-                    op_dot = f'<circle cx="{X(op[0]):.1f}" cy="{Y(op[1]):.1f}" r="5.5" fill="#10B981" stroke="white" stroke-width="1.5" /><text x="{X(op[0])+8:.1f}" y="{_op_label_y:.1f}" font-size="9" fill="#059669" font-weight="700">Operating Point: Q={op[0]:,.0f}, Pwf={op[1]:,.0f}</text>'
+                    if _is_zesp:
+                        _op_label = f"Design: Q={op[0]:,.0f}, TDH={op[1]:,.0f} ft"
+                    else:
+                        _op_label = f"Operating Point: Q={op[0]:,.0f}, Pwf={op[1]:,.0f}"
+                    op_dot = f'<circle cx="{X(op[0]):.1f}" cy="{Y(op[1]):.1f}" r="5.5" fill="#10B981" stroke="white" stroke-width="1.5" /><text x="{X(op[0])+8:.1f}" y="{_op_label_y:.1f}" font-size="9" fill="#059669" font-weight="700">{_op_label}</text>'
                 grid = ""
                 for i in range(5):
                     vv = (i / 4.0) * ymax
@@ -596,7 +621,7 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
                 <div style="text-align:left; font-size:9px; margin-bottom:4px;">{legend}</div>
                 <svg viewBox="0 0 {W} {H}" style="width:100%; height:auto; background:white;">
                   <rect x="{L}" y="{T}" width="{W-L-R}" height="{H-T-B}" fill="none" stroke="#0F172A" stroke-width="1" />
-                  {grid}{polylines}{pb_line}{test_dot}{op_dot}
+                  {grid}{polylines}{pb_line}{tdh_line}{test_dot}{op_dot}
                   <text x="{W/2}" y="{H-4}" text-anchor="middle" font-size="10" fill="#0F172A">Flow Rate Q (STB/Day)</text>
                   <text x="10" y="{H/2}" text-anchor="middle" font-size="10" fill="#0F172A" transform="rotate(-90 10 {H/2})">{_ylabel}</text>
                 </svg>
