@@ -1,19 +1,20 @@
-# pages/01_Z1_Well_Performance.py - Z1 v7 | Z-PETROL v7
+# pages/01_Z1_Well_Performance.py - Z1 v7.6 | Z-PETROL v7
 # PROSPER-Style: Darcy + Vogel + Skin Tuning + PVT from Core
 # RULES:
 # 1. No Factor tuning. Tuning = Skin only.
 # 2. No overwrite of Q_test. Q_test is measured.
-# 3. Chain PI is float, NOT dict. utils.get_chain_pi() expects float.
-# 4. Professional Layout: Header + Audit + 4 KPI + Chart + Table + Report
-# FIX v7.4.3: T_res default = GW['T_F'] (Single Source of Truth). Gradient is fallback only.
+# 3. No calculation here. All physics from core_physics.py.
+# 4. UI = app.py style: Hero + KPI Cards + Section Title. No st.metric.
+# 5. Live Chart = PROSPER, Y inverted (0 top, Pr bottom), SAME as Report v7.6.
+# 6. results = floats, NOT strings. Report formats them.
 import streamlit as st
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 import sys, os
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from core_physics import darcy_pi, vogel_q, vogel_pwf, vogel_aof, tune_skin, pvt_at, validate_well_inputs, get_model_recommendation
-from utils import check_password, sidebar_global_well, set_chain_pi, get_chain_pi, download_report
+from core_physics import darcy_pi, vogel_q, vogel_aof, tune_skin, pvt_at, validate_well_inputs, get_model_recommendation
+from utils import check_password, sidebar_global_well, set_chain_pi, download_report
 
 st.set_page_config(page_title="Z1 - Well Performance | Z-PETROL v7", layout="wide", page_icon="🛢️")
 if not check_password():
@@ -27,42 +28,38 @@ Pb = float(GW.get("Pb", 2500))
 kh = float(GW.get("kh", 1500))
 S_orig = float(GW.get("S", 5.0))
 Q_test = float(GW.get("Q_test", 0) or 0)
-# FIX: GW uses "Pwf" for Pwf_test, not "Pwf_test"
 Pwf_test = float(GW.get("Pwf", Pr * 0.66) or Pr * 0.66)
 GOR = float(GW.get("GOR", 800) or 800)
 API = float(GW.get("API", 35) or 35)
 WC = float(GW.get("WC", 20) or 20)
 Depth = float(GW.get("Depth", 8000) or 8000)
-# FIX: GW uses "Tubing_ID" and "THP", not "Tubing" / "Pwh"
 Tubing_ID = float(GW.get("Tubing_ID", 2.875) or 2.875)
 THP = float(GW.get("THP", 150) or 150)
 field = str(GW.get("field", "Alif"))
 
-# --- Validation FIRST - No calculation if ERROR ---
+# --- Validation FIRST ---
 errs = validate_well_inputs(Pr, Pb, Q_test, Pwf_test, GOR, API, WC, Depth)
 has_error = any(l == "ERROR" for l, _ in errs)
 
-# --- 1. HEADER - Professional, Unified ---
+# --- 1. HERO - SAME as app.py ---
 st.markdown(f"""
-<div style="background: linear-gradient(135deg,#0F172A,#1E3A8A); padding:22px; border-radius:12px; color:white;">
-  <div style="display:flex; justify-content:space-between; align-items:center;">
-    <div>
-      <h1 style="margin:0; font-size:28px;">Z1 - Well Performance</h1>
-      <p style="margin:6px 0 0 0; opacity:0.85; font-size:14px;">Darcy + Vogel PROSPER | Tuning by Skin | Well: {active} | Field: {field}</p>
-    </div>
-    <div style="text-align:right; font-size:13px; opacity:0.9;">
-      <div>Z-PETROL v7</div>
-      <div>Eng. Arzaq Al-Tairy</div>
-    </div>
-  </div>
+<style>
+    .kpi-card {{ background: white; border: 1px solid #E2E8F0; border-radius: 14px; padding: 16px 18px; box-shadow: 0 2px 10px rgba(0,0,0,0.04); }}
+    .kpi-label {{ font-size: 12px; color: #64748B; font-weight: 700; text-transform: uppercase; letter-spacing: 0.6px; }}
+    .kpi-value {{ font-size: 26px; font-weight: 800; color: #0F172A; margin: 4px 0 0 0; }}
+    .kpi-sub {{ font-size: 12px; color: #94A3B8; margin-top: 2px; }}
+    .sec-title {{ background: #1E3A8A; color: white; font-size: 13px; font-weight: 800; padding: 7px 10px; border-radius: 6px; margin: 18px 0 10px 0; }}
+</style>
+<div style="background: linear-gradient(135deg,#0F172A 0%,#1E3A8A 55%,#2563EB 100%); padding: 22px 28px; border-radius: 14px; color: white; margin-bottom: 14px;">
+  <h1 style="margin:0; font-size: 28px;">Z1 - Well Performance</h1>
+  <p style="margin: 6px 0 0 0; opacity: 0.9; font-size: 14px;">Darcy + Vogel PROSPER &nbsp;|&nbsp; Tuning by Skin &nbsp;|&nbsp; Well: {active} &nbsp;|&nbsp; Field: {field}</p>
 </div>
 """, unsafe_allow_html=True)
 
-# --- 2. AUDIT BAR - Where did PI come from? ---
 model_name = get_model_recommendation(Pr, Pb) if get_model_recommendation else ""
 st.markdown(f"""
-<div style="background:#F1F5F9; padding:10px 14px; border-radius:8px; border-left:4px solid #1E3A8A; font-size:13px; margin:12px 0;">
-  <b>Source:</b> {mode_chain} &nbsp;|&nbsp; <b>Model:</b> {model_name} &nbsp;|&nbsp; <b>Pr:</b> {Pr:.0f} psi &nbsp;|&nbsp; <b>Pb:</b> {Pb:.0f} psi &nbsp;|&nbsp; <b>Q_test:</b> {Q_test:.0f} bpd (Measured, NOT overwritten) &nbsp;|&nbsp; <b>Version:</b> v7.0.0
+<div style="background:#F1F5F9; padding:10px 14px; border-radius:8px; border-left:4px solid #1E3A8A; font-size:13px; margin:0 0 12px 0;">
+  <b>Source:</b> {mode_chain} &nbsp;|&nbsp; <b>Model:</b> {model_name} &nbsp;|&nbsp; <b>Pr:</b> {Pr:.0f} psi &nbsp;|&nbsp; <b>Pb:</b> {Pb:.0f} psi &nbsp;|&nbsp; <b>Q_test:</b> {Q_test:.0f} bpd (Measured, NOT overwritten)
 </div>
 """, unsafe_allow_html=True)
 
@@ -74,15 +71,12 @@ for level, msg in errs:
 if has_error:
     st.stop()
 
-# --- 3. PAGE-SPECIFIC INPUTS - In Sidebar, NOT Global ---
+# --- 2. PAGE-SPECIFIC INPUTS - Sidebar ---
 with st.sidebar:
     st.markdown("---")
     st.header("Z1 - PVT & Tuning")
-    # FIX v7.4.3: T_res from GW['T_F'] first. Gradient is fallback only if GW has no T.
-    # Old bug: T_res_default = 80 + Depth*0.015 = 200, ignored GW T_F=180
-    # New: GW is Single Source of Truth
     T_res_default = float(GW.get("T_F", 80.0 + Depth * 0.015))
-    T_res = st.number_input("T_res (F)", value=float(T_res_default), step=5.0, key="z1_Tres", help="From Global Well T_F. Gradient 80 + Depth*0.015 is fallback only if GW has no T.")
+    T_res = st.number_input("T_res (F)", value=float(T_res_default), step=5.0, key="z1_Tres", help="From Global Well T_F. Gradient is fallback only if GW has no T.")
     gas_gravity = st.number_input("Gas Gravity", value=float(GW.get("gas_gravity", 0.75)), step=0.01, key="z1_gg")
     re_rw = st.number_input("re/rw", value=float(GW.get("re_rw", 2000.0)), step=100.0, key="z1_rerw", help="Must be > 1")
     st.markdown("---")
@@ -91,18 +85,15 @@ with st.sidebar:
     use_tuning = st.checkbox("Tune by Skin to Q_test (PROSPER)", value=True, key="z1_tune")
     st.caption("By Arzaq Altairy")
 
-# --- PVT from Core - At Pwf_test, NOT Pr ---
-# PROSPER style: PI uses Bo/mu at test condition
+# --- PVT from Core - At Pwf_test ---
 pvt = pvt_at(Pwf_test, T_res, API, gas_gravity, GOR)
 Bo = pvt["Bo"]
 mu_o = pvt["mu_o"]
 Rs = pvt["Rs"]
 Zf = pvt["Z"]
 
-# --- Darcy PI (S_orig) ---
+# --- Darcy + Tuning - From Core ONLY ---
 PI_darcy = darcy_pi(kh, Bo, mu_o, re_rw, S_orig)
-
-# --- Tuning by Skin ---
 if use_tuning and Q_test > 0:
     PI_used, S_tuned, tune_status = tune_skin(Pr, Pb, kh, Bo, mu_o, re_rw, S_orig, Q_test, Pwf_test)
 else:
@@ -110,8 +101,15 @@ else:
 
 AOF = vogel_aof(Pr, Pb, PI_used)
 Q_at_Pwf = vogel_q(Pr, Pb, PI_used, Pwf_test)
+Qb = PI_used * (Pr - Pb) if Pr > Pb else 0.0
+eff = (Q_test / AOF * 100.0) if AOF > 0 else 0.0
+regime = "Undersaturated" if Pwf_test > Pb else "Saturated"
+if Pr > Pb:
+    flow_regime = "Darcy + Vogel (Composite)"
+else:
+    flow_regime = "Pure Vogel (Saturated)"
 
-# --- 4. CHAIN - FIXED: Float, NOT dict ---
+# --- CHAIN - Float, NOT dict ---
 if use_tuning and Q_test > 0 and PI_used > 0:
     set_chain_pi(float(PI_used), source="Z1")
     st.session_state["chain_S_tuned"] = float(S_tuned)
@@ -121,19 +119,24 @@ if use_tuning and Q_test > 0 and PI_used > 0:
     st.session_state["chain_T_res"] = float(T_res)
     st.session_state["chain_re_rw"] = float(re_rw)
 
-# --- 5. KPI - 4 only, Professional ---
+# --- 3. KPI - SAME cards as app.py, NO st.metric ---
 c1, c2, c3, c4 = st.columns(4)
-c1.metric("PI Darcy (S_orig)", f"{PI_darcy:.3f} bpd/psi", help="Darcy PI with original Skin, before tuning")
-c2.metric("PI Used (Tuned)", f"{PI_used:.3f} bpd/psi", help="PI that passes through Test Point. This PI feeds Z2 / ZPro / ZESP.")
-c3.metric("Skin Orig -> Tuned", f"{S_orig:.1f} -> {S_tuned:.1f}")
-c4.metric("AOF (Vogel)", f"{AOF:,.0f} bpd")
-st.caption(f"Tuning: {tune_status} | PVT at Pwf_test: Bo={Bo:.3f} | mu_o={mu_o:.2f} cp | Rs={Rs:.0f} scf/stb | Z={Zf:.3f} | Q at Pwf_test (Vogel) = {Q_at_Pwf:.0f} bpd vs Q_test = {Q_test:.0f} bpd")
-if "WARN" in tune_status:
+with c1:
+    st.markdown(f'<div class="kpi-card"><div class="kpi-label">PI Darcy (S_orig)</div><div class="kpi-value">{PI_darcy:.3f}</div><div class="kpi-sub">bpd/psi • Before Tuning</div></div>', unsafe_allow_html=True)
+with c2:
+    st.markdown(f'<div class="kpi-card"><div class="kpi-label">PI Used (Tuned)</div><div class="kpi-value">{PI_used:.3f}</div><div class="kpi-sub">bpd/psi • Feeds Z2 / ZPro / ZESP</div></div>', unsafe_allow_html=True)
+with c3:
+    st.markdown(f'<div class="kpi-card"><div class="kpi-label">Skin Orig → Tuned</div><div class="kpi-value">{S_orig:.1f} → {S_tuned:.1f}</div><div class="kpi-sub">{tune_status}</div></div>', unsafe_allow_html=True)
+with c4:
+    st.markdown(f'<div class="kpi-card"><div class="kpi-label">AOF (Vogel)</div><div class="kpi-value">{AOF:,.0f}</div><div class="kpi-sub">bpd • Q at Pwf=0</div></div>', unsafe_allow_html=True)
+st.caption(f"PVT at Pwf_test: Bo={Bo:.3f} | mu_o={mu_o:.2f} cp | Rs={Rs:.0f} scf/stb | Z={Zf:.3f} | Q at Pwf_test (Vogel) = {Q_at_Pwf:.0f} bpd vs Q_test = {Q_test:.0f} bpd")
+if "WARN" in str(tune_status):
     st.warning(f"{tune_status} - Check Q_test / Pwf_test. Skin tuned is outside -5 to 20. Do NOT trust silently.")
 if use_tuning and Q_test > 0 and abs(Q_at_Pwf - Q_test) > 1:
     st.error("Tuning failed - Q_vogel != Q_test. Check inputs. PI was NOT saved to Chain.")
 
-# --- 6. CHART - One chart, clear ---
+# --- 4. CHART - PROSPER, Y INVERTED - SAME as Report v7.6 ---
+st.markdown('<div class="sec-title">IPR CURVE - PROSPER</div>', unsafe_allow_html=True)
 pwf_arr = np.linspace(0, Pr, 50)
 q_arr = np.array([vogel_q(Pr, Pb, PI_used, p) for p in pwf_arr])
 q_darcy_arr = np.array([vogel_q(Pr, Pb, PI_darcy, p) for p in pwf_arr])
@@ -145,29 +148,40 @@ if Q_test > 0:
 fig.add_trace(go.Scatter(x=[AOF], y=[0], mode="markers", name=f"AOF {AOF:.0f}", marker=dict(color="#F97316", size=10)))
 fig.add_hline(y=Pr, line_dash="dot", line_color="grey", annotation_text=f"Pr {Pr:.0f}")
 fig.add_hline(y=Pb, line_dash="dot", line_color="orange", annotation_text=f"Pb {Pb:.0f}")
-fig.update_layout(title=f"IPR - {active} | Vogel PROSPER", xaxis_title="Q (bpd)", yaxis_title="Pwf (psi)", template="plotly_white", height=450, legend=dict(orientation="h", y=-0.15))
+fig.update_layout(
+    title=f"IPR - {active} | Vogel PROSPER",
+    xaxis_title="Q (bpd)", yaxis_title="Pwf (psi)",
+    template="plotly_white", height=450,
+    legend=dict(orientation="h", y=-0.15),
+    # FIX v7.6: Y INVERTED - 0 at TOP, Pr at BOTTOM, like Report. Curve goes UP as Q increases.
+    yaxis=dict(autorange="reversed", range=[Pr, 0]),
+)
 st.plotly_chart(fig, use_container_width=True)
 
-# --- 7. TABLE ---
+# --- 5. TABLE ---
+st.markdown('<div class="sec-title">IPR TABLE</div>', unsafe_allow_html=True)
 df = pd.DataFrame({"Pwf (psi)": np.round(pwf_arr, 0), "Q Tuned (bpd)": np.round(q_arr, 0), "Q Darcy (bpd)": np.round(q_darcy_arr, 0)})
 st.dataframe(df, use_container_width=True, hide_index=True)
 st.caption("Method: Darcy PI = kh/[141.2*Bo*mu*(ln(re/rw)-0.75+S)] | Vogel: Qb=PI*(Pr-Pb), Qmax=Qb+PI*Pb/1.8 if Pr>Pb, else Pure Vogel on Pr | Tuning: Solve PI from Q_test, convert to Skin. No Factor. | Core: core_physics.py v7")
 
-# --- 8. REPORT + DOWNLOAD - For every page ---
+# --- 6. REPORT - Floats, NOT strings. Keys match utils v7.6 ---
+# utils splits: PVT keys -> 1.5 PVT, Diagnosis keys -> Section 4, rest -> Results
 results = {
-    "PI_Darcy_bpd_psi": f"{PI_darcy:.3f}",
-    "PI_Used_Tuned_bpd_psi": f"{PI_used:.3f}",
-    "Skin_Original": f"{S_orig:.1f}",
-    "Skin_Tuned": f"{S_tuned:.1f}",
-    "AOF_bpd": f"{AOF:.0f}",
+    "PI_Darcy": float(PI_darcy),
+    "PI_Tuned": float(PI_used),
+    "Skin_Tuned": float(S_tuned),
+    "AOF": float(AOF),
+    "Qb": float(Qb),
+    "Efficiency": float(eff),
+    "Flow_Regime": flow_regime,
+    "Regime": regime,
     "Tuning_Status": tune_status,
-    "Bo_at_Pwf_test": f"{Bo:.3f}",
-    "mu_o_at_Pwf_test_cp": f"{mu_o:.2f}",
-    "Rs_at_Pwf_test_scf_stb": f"{Rs:.0f}",
-    "Z_at_Pwf_test": f"{Zf:.3f}",
-    "T_res_F": f"{T_res:.0f}",
-    "re_rw": f"{re_rw:.0f}",
-    "Model": model_name,
+    # PVT - Report puts these in 1.5 PVT automatically
+    "Bo_at_Pwf": float(Bo),
+    "mu_o_at_Pwf": float(mu_o),
+    "Rs_at_Pwf": float(Rs),
+    "Z_at_Pwf": float(Zf),
+    "T_res": float(T_res),
 }
-download_report(active, "Z1_IPR", GW, results, df)
-st.caption("© 2026 Eng. Arzaq Al-Tairy | Z1 v7 | Z-PETROL v7")
+download_report(active, "Z1", GW, results, df)
+st.caption("© 2026 Eng. Arzaq Al-Tairy | Z1 v7.6 | Z-PETROL v7")
