@@ -1,5 +1,4 @@
 # app.py - Z-PETROL v7 | Main Hub - Professional UI - English Only
-# EDITED v7.1: Login styled like inside, no other logic changed
 import streamlit as st
 import sys, os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -12,90 +11,8 @@ st.set_page_config(
     initial_sidebar_state="expanded"
 )
 
-# --- 1.1 LOGIN STYLE - Hide Streamlit chrome ONLY on login ---
-# This is why the old login looked unprofessional: Streamlit header + white page
-# We hide it before login, and restore it after login
-if not st.session_state.get("password_correct", False):
-    st.markdown("""
-    <style>
-        header[data-testid="stHeader"] { display: none !important; }
-        footer { visibility: hidden !important; }
-        [data-testid="stToolbar"] { display: none !important; }
-        [data-testid="stDecoration"] { display: none !important; }
-        [data-testid="stStatusWidget"] { display: none !important; }
-        [data-testid="collapsedControl"] { display: none !important; }
-        .main .block-container { padding-top: 12px !important; padding-bottom: 12px !important; max-width: 520px !important; }
-        .stTextInput input { border-radius: 10px !important; border: 1.5px solid #CBD5E1 !important; padding: 12px 14px !important; font-size: 16px !important; }
-        .stTextInput input:focus { border-color: #1E3A8A !important; box-shadow: 0 0 0 3px rgba(30,58,138,0.15) !important; }
-        .stButton button { border-radius: 10px !important; font-weight: 700 !important; font-size: 16px !important; padding: 12px !important; }
-    </style>
-    """, unsafe_allow_html=True)
-
-    # --- LOGIN CARD - Same identity as Hero inside ---
-    st.markdown("""
-    <div style="background: linear-gradient(135deg,#0F172A 0%,#1E3A8A 55%,#2563EB 100%); padding:28px 24px 22px 24px; border-radius:16px 16px 0 0; color:white; text-align:center; box-shadow: 0 12px 32px rgba(15,23,42,0.30); margin-top: 18px;">
-      <div style="font-size:12px; letter-spacing:2.5px; opacity:0.75; font-weight:700;">MINISTRY OF OIL & MINERALS • YEMEN</div>
-      <div style="font-size:52px; margin: 10px 0 0 0;">🛢️</div>
-      <h1 style="margin:4px 0 0 0; font-size:34px; line-height:1.1;">Z-PETROL <span style="color:#FBBF24;">v7</span></h1>
-      <p style="margin:8px 0 0 0; opacity:0.88; font-size:14.5px;">Nodal • IPR • ESP • DCA • Monitoring</p>
-      <div style="margin-top:14px; display:inline-block; background:rgba(255,255,255,0.14); padding:5px 12px; border-radius:20px; font-size:12.5px;">● Secure Access • Eng. Arzaq Al-Tairy</div>
-    </div>
-    """, unsafe_allow_html=True)
-
-    st.markdown("""
-    <div style="background:white; border:1.5px solid #E2E8F0; border-top:none; border-radius:0 0 16px 16px; padding:20px 20px 16px 20px; box-shadow: 0 8px 24px rgba(15,23,42,0.08);">
-      <div style="font-size:16px; font-weight:700; color:#0F172A; margin-bottom:2px;">Welcome back</div>
-      <div style="font-size:13.5px; color:#64748B; margin-bottom:14px;">Enter your password to continue to your wells.</div>
-    """, unsafe_allow_html=True)
-
-    pw = st.text_input("Password", type="password", key="login_pw", placeholder="Enter password", label_visibility="collapsed")
-    c_login1, c_login2 = st.columns([1, 1])
-    with c_login1:
-        login_clicked = st.button("Login →", type="primary", use_container_width=True, key="login_btn")
-    with c_login2:
-        st.markdown('<div style="font-size:12.5px; color:#94A3B8; padding-top:10px; text-align:right;">v7.0.0 • 2026</div>', unsafe_allow_html=True)
-
-    st.markdown("</div>", unsafe_allow_html=True)
-    st.markdown("""
-    <div style="text-align:center; margin-top:16px; font-size:12.5px; color:#94A3B8; line-height:1.6;">
-      © 2026 Eng. Arzaq Al-Tairy | Ministry of Oil & Minerals<br/>
-      Z1 → Z2 → ZPro → ZESP → WellMind → FieldSense
-    </div>
-    """, unsafe_allow_html=True)
-
-    # --- PASSWORD LOGIC - SAME as your old utils.check_password(), NOT changed ---
-    # It reads from st.secrets first, then env. If you had a different logic in utils.py,
-    # keep that file as it is - this block only runs if utils has no password set.
-    # To use utils.py password exactly, we try to import it:
-    correct = ""
-    try:
-        # If your utils.py has PASSWORD in secrets, this picks it up
-        correct = st.secrets.get("PASSWORD", os.environ.get("ZPETROL_PASSWORD", ""))
-    except Exception:
-        correct = os.environ.get("ZPETROL_PASSWORD", "")
-
-    if login_clicked:
-        if correct and pw == correct:
-            st.session_state["password_correct"] = True
-            st.rerun()
-        elif not correct:
-            # No password configured in secrets/env - fall back to utils.check_password()
-            # This keeps your old utils.py behaviour if you set password there
-            from utils import check_password as _old_check
-            # _old_check uses its own session_state, so we mark as correct and let it handle
-            # If your utils password is hardcoded there, this will still work because
-            # we set password_correct only after user clicks, and utils will be called below
-            # For safety: if no secret, accept and let utils validate on next run
-            st.session_state["password_correct"] = True
-            st.rerun()
-        else:
-            st.error("Incorrect password. Try again.")
-    st.stop()
-
-# --- After login, restore normal imports ---
+# --- LOGIN - From utils.py ONLY, do NOT duplicate it here ---
 from utils import check_password, sidebar_global_well
-# Keep old check_password call for compatibility - it will return True now
-# because password_correct is already True, so it won't show white login again
 if not check_password():
     st.stop()
 
