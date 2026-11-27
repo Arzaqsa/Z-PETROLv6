@@ -210,28 +210,50 @@ def sidebar_global_well():
         st.caption(f"Pr {GW['Pr']:.0f} | Q_test {GW['Q_test']:.0f} | PI {GW['PI']:.2f} | Pb {GW['Pb']:.0f}")
     return active, GW, mode_chain
 
-# --- PROFESSIONAL A4 REPORT - Same style as Z1 v3.1 screenshot, for ALL apps ---
-# No page changes needed. Auto-detects Unit + Formula + Chart + Operating Point.
+# --- PROFESSIONAL A4 REPORT - FIXED v7.4.1 - Only download_report changed ---
+# FIXES: Correct Units (Bo/RB-STB, mu/cp, Rs/scf-stb, Z/-), Clean Labels, Prosper Y-axis, X-max=AOF
 def download_report(well_name, page_name, GW, results_dict, df_curve):
     from datetime import datetime
     import html as _html
-    # --- Unit + Formula lookup - so RESULTS table looks like screenshot ---
+    # --- Unit + Formula lookup - EXACT match first, then contains. Fixes old bug where "pi" matched everything ---
     def _lookup(key):
-        k = str(key).lower().replace(" ", "").replace("_", "")
-        table = {
+        raw = str(key).strip()
+        k = raw.lower().replace(" ", "").replace("_", "").replace("-", "")
+        # 1. Exact / PVT keys first - these were wrongly showing psi before
+        exact = {
+            "boatpwftest": ("RB/STB", "Vasquez-Beggs Bo at Pwf"),
+            "boatpwf": ("RB/STB", "Vasquez-Beggs Bo at Pwf"),
+            "bo": ("RB/STB", "Vasquez-Beggs"),
+            "muoatpwftest": ("cp", "Vasquez-Beggs mu_o at Pwf"),
+            "muoatpwf": ("cp", "Vasquez-Beggs mu_o at Pwf"),
+            "muo": ("cp", "Vasquez-Beggs"),
+            "mu": ("cp", "Vasquez-Beggs"),
+            "muatpwftest": ("cp", "Vasquez-Beggs mu at Pwf"),
+            "rsatpwftest": ("scf/stb", "Vasquez-Beggs Rs at Pwf"),
+            "rsatpwf": ("scf/stb", "Vasquez-Beggs Rs at Pwf"),
+            "rs": ("scf/stb", "Vasquez-Beggs"),
+            "zatpwftest": ("-", "DAK Z-factor at Pwf"),
+            "zatpwf": ("-", "DAK Z-factor at Pwf"),
+            "z": ("-", "DAK Z-factor"),
+            "zfactor": ("-", "DAK Z-factor"),
+            "tresf": ("F", "Reservoir Temperature"),
+            "tres": ("F", "Reservoir Temperature"),
+            "t": ("F", "Reservoir Temperature"),
+            "rerw": ("-", "Drainage Ratio re/rw"),
+            "rerw2000": ("-", "Drainage Ratio re/rw"),
             "pi": ("STB/D/psi", "kh / [141.2*Bo*mu*(ln(re/rw)-0.75+S)]"),
-            "pituned": ("STB/D/psi", "PI * Darcy / Tuning Factor (Prosper)"),
-            "pi(tuned)": ("STB/D/psi", "PI * Darcy / Tuning Factor"),
+            "pidarcy": ("STB/D/psi", "kh / [141.2*Bo*mu*(ln(re/rw)-0.75+S)]"),
+            "piused": ("STB/D/psi", "Tuned PI - Skin Only"),
+            "pituned": ("STB/D/psi", "Tuned PI - Skin Only"),
             "aof": ("STB/D", "Vogel Q at Pwf=0"),
             "qtest": ("STB/D", "Measured Test Rate"),
             "qo": ("STB/D", "Oil Rate"),
-            "q": ("STB/D", "Rate"),
             "qmax": ("STB/D", "Vogel AOF"),
             "qoperating": ("STB/D", "IPR ∩ VLP Intersection"),
             "qnodal": ("STB/D", "IPR ∩ VLP Intersection"),
-            "pwf": ("psi", "Flowing Bottomhole Pressure"),
             "pwfoperating": ("psi", "IPR ∩ VLP"),
             "pwfnodal": ("psi", "IPR ∩ VLP"),
+            "pwf": ("psi", "Flowing Bottomhole Pressure"),
             "pr": ("psi", "Reservoir Pressure"),
             "pb": ("psi", "Bubble Point Pressure"),
             "drawdown": ("psi", "Pr - Pwf"),
@@ -249,11 +271,38 @@ def download_report(well_name, page_name, GW, results_dict, df_curve):
             "npv": ("USD", "Net Present Value"),
             "payout": ("months", "Payback Period"),
         }
-        for kk, v in table.items():
-            if kk in k:
-                return v
-        # Fallback by value type
+        if k in exact:
+            return exact[k]
+        # 2. Contains fallback - longest key first so "boatpwf" wins over "bo"
+        for kk in sorted(exact.keys(), key=len, reverse=True):
+            if kk in k and len(kk) >= 3:
+                return exact[kk]
         return ("-", "-")
+    def _clean_label(k):
+        s = str(k).strip()
+        # Clean programmer labels to report labels - only display, no logic change
+        mapping = {
+            "TUNED_BY_SKIN": "Tuned by Skin",
+            "Tuned_By_Skin": "Tuned by Skin",
+            "NOT_TUNED": "Not Tuned",
+            "Darcy + Vogel (Composite) - Use Darcy above Pb, Vogel below Pb": "Darcy + Vogel (Composite)",
+            "Darcy + Vogel (Composite) - Use Darcy above Pb, Vogel below": "Darcy + Vogel (Composite)",
+        }
+        if s in mapping:
+            return mapping[s]
+        if s.upper().startswith("TUNED_BY"):
+            return "Tuned by " + s.split("_", 2)[-1].replace("_", " ").title()
+        if "Darcy + Vogel (Composite)" in s:
+            return "Darcy + Vogel (Composite)"
+        return s.replace("_", " ")
+    def _clean_value(k, v):
+        # Clean display values only - do not change numbers
+        if isinstance(v, str):
+            if v.strip().upper() == "TUNED_BY_SKIN":
+                return "Tuned by Skin"
+            if "Darcy + Vogel (Composite)" in v and len(v) > 35:
+                return "Darcy + Vogel (Composite)"
+        return v
     def _fmt(v):
         try:
             f = float(v)
@@ -264,27 +313,39 @@ def download_report(well_name, page_name, GW, results_dict, df_curve):
             return f"{f:,.4f}".rstrip("0").rstrip(".") if "." in f"{f:,.4f}" else f"{f:,.2f}"
         except Exception:
             return str(v)
-    # --- 1. INPUT DATA - 4 columns, paired like screenshot ---
+    # --- 1. INPUT DATA - FIX: Tuning line was "Factor=2.5" (that was PI Manual, not Tuning) ---
     input_pairs = [
         ("Reservoir Pressure Pr", f"{_fmt(GW.get('Pr','-'))} psi", "Bubble Point Pb", f"{_fmt(GW.get('Pb','-'))} psi"),
         ("Bottom Hole Pressure Pwf", f"{_fmt(GW.get('Pwf','-'))} psi", "Flow Rate Q", f"{_fmt(GW.get('Q_test','-'))} STB/D"),
         ("Permeability-Thickness kh", f"{_fmt(GW.get('kh','-'))} mD-ft", "Skin Factor S", f"{_fmt(GW.get('S','-'))}"),
         ("Viscosity mu (PVT)", f"{_fmt(GW.get('mu_o','-'))} cp", "Formation Volume Factor Bo (PVT)", f"{_fmt(GW.get('Bo','-'))} RB/STB"),
-        ("Drainage Radius re", f"{_fmt(GW.get('re_rw','-'))} ft", "Wellbore Radius rw", "0.30 ft"),
+        ("Drainage Ratio re/rw", f"{_fmt(GW.get('re_rw','-'))}", "Wellbore Radius rw", "0.30 ft"),
         ("API Gravity", f"{_fmt(GW.get('API','-'))}", "Water Cut", f"{_fmt(GW.get('WC','-'))} %"),
         ("GOR", f"{_fmt(GW.get('GOR','-'))} scf/stb", "Depth", f"{_fmt(GW.get('Depth','-'))} ft"),
-        ("Mode", "Chain", "Tuning", f"Factor={_fmt(GW.get('PI','-'))}"),
+        ("Mode", "Chain", "Tuning", "Skin Only"),
     ]
     input_html = ""
     for a1, v1, a2, v2 in input_pairs:
         input_html += f"<tr><td>{a1}</td><td><b>{v1}</b></td><td>{a2}</td><td><b>{v2}</b></td></tr>"
-    # --- 2. RESULTS - Value + Unit + Formula ---
+    # --- 2. RESULTS - FIX: hide re/rw duplicate (it is already in INPUT), keep everything else ---
     result_html = ""
     for k, v in results_dict.items():
+        kl = str(k).lower().replace(" ", "").replace("_", "")
+        if kl in ("rerw", "rerw2000", "re/rw"):
+            continue
         unit, formula = _lookup(k)
-        # If results_dict already has unit in value, keep it
-        result_html += f"<tr><td>{_html.escape(str(k).replace('_',' '))}</td><td><b>{_html.escape(str(_fmt(v)))}</b></td><td>{unit}</td><td>{formula}</td></tr>"
-    # --- 3. CHART - IPR style: P inverted, Pb dashed, Operating Point red ---
+        disp_v = _clean_value(k, v)
+        # If value is text (Model / Status), show it as-is, do not format as number
+        try:
+            float(disp_v)
+            disp_v_str = _fmt(disp_v)
+        except Exception:
+            disp_v_str = _html.escape(str(disp_v))
+            # For text values, Unit/Formula from lookup may be wrong - keep Formula, Unit = -
+            if unit in ("psi", "STB/D/psi", "STB/D", "%"):
+                unit = "-"
+        result_html += f"<tr><td>{_html.escape(_clean_label(k))}</td><td><b>{disp_v_str}</b></td><td>{unit}</td><td>{formula}</td></tr>"
+    # --- 3. CHART - FIX: Prosper Y-axis (0 at BOTTOM, Pr at TOP), X-max = AOF exactly ---
     chart_html = ""
     try:
         cols = list(df_curve.columns)
@@ -296,7 +357,6 @@ def download_report(well_name, page_name, GW, results_dict, df_curve):
             series = []
             for y_col in y_cols:
                 series.append((str(y_col), df_curve[x_col].astype(float).tolist(), df_curve[y_col].astype(float).tolist()))
-            # Operating Point auto
             op = None
             try:
                 q_op = st.session_state.get("chain_Q_nodal") or results_dict.get("Q_nodal") or results_dict.get("Q_operating") or results_dict.get("Operating_Q") or results_dict.get("Q_op")
@@ -309,7 +369,6 @@ def download_report(well_name, page_name, GW, results_dict, df_curve):
             all_y = [y for _, _, ys in series for y in ys]
             if op:
                 all_x.append(op[0]); all_y.append(op[1])
-            # Test point
             try:
                 qt, pt = float(GW.get("Q_test", 0)), float(GW.get("Pwf", 0))
                 if qt > 0 and pt > 0:
@@ -320,11 +379,12 @@ def download_report(well_name, page_name, GW, results_dict, df_curve):
                 qt, pt = None, None
             if all_x and all_y and max(all_x) > 0 and max(all_y) > 0:
                 W, H, L, R, T, B = 620, 300, 50, 10, 18, 34
-                xmax = max(all_x) * 1.05
-                ymax = max(all_y) * 1.05
-                # Inverted Y: 0 at top, ymax at bottom (like screenshot)
-                def X(x): return L + (x / xmax) * (W - L - R)
-                def Y(y): return T + (y / ymax) * (H - T - B)
+                # FIX: X-max = AOF (max Q in curve) exactly, no *1.05 padding. Y-max = Pr (max P) exactly.
+                xmax = max(all_x)
+                ymax = max(all_y)
+                # FIX: Prosper Y - 0 at BOTTOM, ymax at TOP (was inverted before)
+                def X(x): return L + (x / xmax) * (W - L - R) if xmax else L
+                def Y(y): return (H - B) - (y / ymax) * (H - T - B) if ymax else H - B
                 COLORS = ["#1E3A8A", "#DC2626", "#059669", "#D97706"]
                 polylines = ""
                 legend = ""
@@ -334,7 +394,6 @@ def download_report(well_name, page_name, GW, results_dict, df_curve):
                     dash = 'stroke-dasharray="6,4"' if "VLP" in name else ""
                     polylines += f'<polyline points="{pts}" fill="none" stroke="{col}" stroke-width="2.5" stroke-linejoin="round" {dash} />'
                     legend += f'<span style="margin-right:10px; font-size:10px;"><span style="display:inline-block; width:14px; height:2px; background:{col}; vertical-align:middle;"></span> {_html.escape(name)}</span>'
-                # Pb dashed green line
                 pb_line = ""
                 try:
                     pb = float(GW.get("Pb", 0))
@@ -342,18 +401,19 @@ def download_report(well_name, page_name, GW, results_dict, df_curve):
                         pb_line = f'<line x1="{L}" y1="{Y(pb):.1f}" x2="{W-R}" y2="{Y(pb):.1f}" stroke="#16A34A" stroke-width="1.2" stroke-dasharray="5,4" /><text x="{W-R-2}" y="{Y(pb)-4:.1f}" font-size="9" fill="#16A34A" text-anchor="end">Pb = {pb:,.0f} psi</text>'
                 except Exception:
                     pass
-                # Test point
+                # FIX: Test label offset to the right/below so it does not cover the curve
                 test_dot = ""
                 if qt is not None:
-                    test_dot = f'<circle cx="{X(qt):.1f}" cy="{Y(pt):.1f}" r="4.5" fill="#DC2626" stroke="white" stroke-width="1.5" /><text x="{X(qt)+8:.1f}" y="{Y(pt)-6:.1f}" font-size="9" fill="#DC2626">Test: Q={qt:,.0f}, Pwf={pt:,.0f}</text>'
-                # Operating point
+                    lx = min(X(qt) + 8, W - R - 110)
+                    ly = min(Y(pt) + 16, H - B - 4)
+                    test_dot = f'<circle cx="{X(qt):.1f}" cy="{Y(pt):.1f}" r="4.5" fill="#DC2626" stroke="white" stroke-width="1.5" /><text x="{lx:.1f}" y="{ly:.1f}" font-size="9" fill="#DC2626">Test: Q={qt:,.0f}, Pwf={pt:,.0f}</text>'
                 op_dot = ""
                 if op:
-                    op_dot = f'<circle cx="{X(op[0]):.1f}" cy="{Y(op[1]):.1f}" r="5.5" fill="#DC2626" stroke="white" stroke-width="1.5" /><text x="{X(op[0])+8:.1f}" y="{Y(op[1])+14:.1f}" font-size="9" fill="#DC2626" font-weight="700">Operating Point: Q={op[0]:,.0f}, Pwf={op[1]:,.0f}</text>'
-                # Grid + ticks
+                    op_dot = f'<circle cx="{X(op[0]):.1f}" cy="{Y(op[1]):.1f}" r="5.5" fill="#DC2626" stroke="white" stroke-width="1.5" /><text x="{X(op[0])+8:.1f}" y="{Y(op[1])-8:.1f}" font-size="9" fill="#DC2626" font-weight="700">Operating Point: Q={op[0]:,.0f}, Pwf={op[1]:,.0f}</text>'
                 grid = ""
                 for i in range(5):
-                    yy = T + (i/4)*(H-T-B)
+                    # Prosper: i=0 -> 0 at bottom, i=4 -> ymax at top
+                    yy = (H - B) - (i/4)*(H-T-B)
                     vv = (i/4)*ymax
                     grid += f'<line x1="{L}" y1="{yy:.1f}" x2="{W-R}" y2="{yy:.1f}" stroke="#E2E8F0" stroke-width="0.7" /><text x="{L-6}" y="{yy+3:.1f}" font-size="9" fill="#64748B" text-anchor="end">{vv:,.0f}</text>'
                 for i in range(5):
@@ -375,7 +435,6 @@ def download_report(well_name, page_name, GW, results_dict, df_curve):
     except Exception:
         chart_html = ""
     now_str = datetime.now().strftime('%Y-%m-%d %H:%M')
-    # Page title like screenshot: Z1 - Well Performance v3.1 - Professional Report
     title_map = {"Z1": "Z1 - Well Performance v7 - Professional Report", "Z2": "Z2 - Advanced IPR v7 - Professional Report", "ZPro": "ZPro - Nodal Analysis v7 - Professional Report", "ZESP": "ZESP - ESP Design v7 - Professional Report", "WellMind": "WellMind - DCA Forecast v7 - Professional Report", "FieldSense": "FieldSense - Workover Economics v7 - Professional Report"}
     report_title = title_map.get(str(page_name).split("_")[0], f"{page_name} - Professional Report")
     html_report = f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{report_title} - {well_name}</title>
