@@ -5,6 +5,8 @@
 # 3. Chain values are floats, NOT dicts. No [active] dicts.
 # 4. VLP: Hydrostatic + Friction, 50 seg, PVT from Core, No cap.
 # 5. Professional Layout: Header + Audit + 4 KPI + Chart + Table + Report
+# FIX v7.4.4: VLP includes Free Gas (Homogeneous) - SAME as Z2. No Factor.
+# FIX v7.4.5: T_res from GW['T_F'] + Chart hides Q=0 Static point - SAME as Z2.
 import streamlit as st
 import numpy as np
 import pandas as pd
@@ -24,16 +26,13 @@ Pr = float(GW.get("Pr", 3200)); Pb = float(GW.get("Pb", 2500))
 Q_test = float(GW.get("Q_test", 0) or 0); Pwf_test = float(GW.get("Pwf", Pr * 0.66) or Pr * 0.66)
 GOR = float(GW.get("GOR", 800) or 800); API = float(GW.get("API", 35) or 35)
 WC = float(GW.get("WC", 20) or 20); Depth = float(GW.get("Depth", 8000) or 8000)
-# FIX: GW keys are Tubing_ID / THP
 Tubing_ID_GW = float(GW.get("Tubing_ID", 2.875) or 2.875)
 THP_GW = float(GW.get("THP", 150) or 150)
 field = str(GW.get("field", "Alif"))
 
-# --- Validation FIRST ---
 errs = validate_well_inputs(Pr, Pb, Q_test, Pwf_test, GOR, API, WC, Depth)
 has_error = any(l == "ERROR" for l, _ in errs)
 
-# --- PI from Z1 Chain - NO RETUNING - FIXED ---
 chain_pi = get_chain_pi()
 if chain_pi is not None and chain_pi > 0:
     PI_used = float(chain_pi)
@@ -43,10 +42,8 @@ else:
     PI_source = "GW Manual (Z1 NOT run)"
 S_tuned = float(st.session_state.get("chain_S_tuned", GW.get("S", 5.0)))
 model_name = get_model_recommendation(Pr, Pb) if get_model_recommendation else ""
-# Q_nodal from Z2 if exists - for comparison only, ZPro recalculates with its own Pwh
 Q_nodal_Z2 = st.session_state.get("chain_Q_nodal", None)
 
-# --- 1. HEADER ---
 st.markdown(f"""
 <div style="background: linear-gradient(135deg,#0F172A,#1E3A8A); padding:22px; border-radius:12px; color:white;">
   <div style="display:flex; justify-content:space-between; align-items:center;">
@@ -62,7 +59,6 @@ st.markdown(f"""
 </div>
 """, unsafe_allow_html=True)
 
-# --- 2. AUDIT BAR ---
 z2_txt = f"Z2 Q_nodal: {float(Q_nodal_Z2):.0f} bpd" if Q_nodal_Z2 is not None else "Z2 NOT run yet"
 st.markdown(f"""
 <div style="background:#F1F5F9; padding:10px 14px; border-radius:8px; border-left:4px solid #1E3A8A; font-size:13px; margin:12px 0;">
@@ -82,7 +78,9 @@ if has_error:
 with st.sidebar:
     st.markdown("---")
     st.header("ZPro - Nodal Inputs")
-    T_res = st.number_input("T_res (F)", value=float(80.0 + Depth * 0.015), step=5.0, key="zpro_Tres", help="From Depth gradient, editable.")
+    # FIX v7.4.5: SAME as Z2 - T_res from GW['T_F'] first, Gradient fallback only.
+    T_res_default = float(GW.get("T_F", 80.0 + Depth * 0.015))
+    T_res = st.number_input("T_res (F)", value=float(T_res_default), step=5.0, key="zpro_Tres", help="From Global Well T_F. Gradient is fallback only.")
     gas_gravity = st.number_input("Gas Gravity", value=float(GW.get("gas_gravity", 0.75)), step=0.01, key="zpro_gg")
     pwh_input = st.number_input("Pwh / THP (psi)", value=float(THP_GW), step=10.0, key="zpro_pwh")
     tubing_id = st.number_input("Tubing ID (in)", value=float(Tubing_ID_GW), step=0.01, key="zpro_tub")
@@ -92,7 +90,9 @@ with st.sidebar:
     pwh_list = st.multiselect("Pwh Curves (psi)", [100, 200, 400, 600, 800, 1000], default=[200, 400, 600], key="zpro_pwhlist")
     st.caption("By Arzaq Altairy")
 
-# --- VLP - Same as Z2 v7, Corrected Units ---
+# --- VLP - FIX v7.4.4: SAME AS Z2 - Homogeneous WITH Free Gas ---
+# Old bug in ZPro: rho_mix = oil+water only, gas ignored -> Hydrostatic +750 psi -> Q_nodal 364 vs Z2 967
+# New: V_g = Qo*(GOR-Rs)*Bg, rho_mix = (V_o*rho_o + V_w*rho_w + V_g*rho_g) / V_total
 def vlp_pwf(Q, Pwh, Depth, T_res, API, gas_gravity, GOR, WC, tubing_id):
     if Q < 0:
         Q = 0.0
@@ -111,13 +111,25 @@ def vlp_pwf(Q, Pwh, Depth, T_res, API, gas_gravity, GOR, WC, tubing_id):
         T_i = T_surf + (T_res - T_surf) * (depth_i / Depth)
         pvt = pvt_at(max(P, 50), T_i, API, gas_gravity, GOR)
         Bo, Zf, mu_o = pvt["Bo"], pvt["Z"], pvt["mu_o"]
+        Rs = pvt["Rs"]
         Qo = Q * (1 - fw)
         Qw = Q * fw
-        q_liq_ft3s = (Qo * Bo + Qw * 1.0) * 5.615 / 86400.0
-        v_mix = q_liq_ft3s / max(area_ft2, 1e-6)
+        V_o = Qo * Bo
+        V_w = Qw * 1.0
+        GOR_free = max(GOR - Rs, 0.0)
+        T_R = T_i + 460.0
+        Bg = 0.00504 * max(Zf, 0.1) * T_R / max(P, 50.0)
+        V_g = Qo * GOR_free * Bg / 5.615 if Qo > 0 else 0.0
+        V_total = V_o + V_w + V_g
         rho_o = gamma_o * 62.4 / max(Bo, 1.0)
         rho_w = 62.4
-        rho_mix = (1 - fw) * rho_o + fw * rho_w
+        rho_g = 2.684 * gas_gravity * max(P, 50.0) / (max(Zf, 0.1) * T_R)
+        if V_total > 1e-9:
+            rho_mix = (V_o * rho_o + V_w * rho_w + V_g * rho_g) / V_total
+        else:
+            rho_mix = (1 - fw) * rho_o + fw * rho_w
+        q_total_ft3s = V_total * 5.615 / 86400.0
+        v_mix = q_total_ft3s / max(area_ft2, 1e-6)
         mu_mix_cps = max(mu_o * (1 - fw) + 1.0 * fw, 0.2)
         mu_lbfts = mu_mix_cps * 0.000672
         Re = rho_mix * max(v_mix, 0.01) * D_ft / max(mu_lbfts, 1e-6)
@@ -151,15 +163,11 @@ P_inflow = np.array([vogel_pwf(Pr, Pb, PI_used, q) for q in Q_grid])
 P_vlp_base = np.array([vlp_pwf(q, pwh_input, Depth, T_res, API, gas_gravity, GOR, WC, tubing_id) for q in Q_grid])
 Q_nodal, Pwf_nodal, nodal_status = solve_nodal(Q_grid, P_inflow, P_vlp_base)
 
-# --- Chain - FIXED: Floats, NOT dict ---
-# Old: chain_nodal = {active: {...}} -> broke ZESP
-# New: separate float keys, same as Z2 v7
 st.session_state["chain_Q_nodal"] = float(Q_nodal)
 st.session_state["chain_Pwf_nodal"] = float(Pwf_nodal)
 st.session_state["chain_VLP_Pwh"] = float(pwh_input)
 st.session_state["chain_ZPro_Pwh"] = float(pwh_input)
 
-# --- 4. KPI ---
 c1, c2, c3, c4 = st.columns(4)
 c1.metric("PI (Z1)", f"{PI_used:.3f} bpd/psi")
 c2.metric("AOF", f"{AOF:,.0f} bpd")
@@ -172,16 +180,18 @@ if nodal_status == "NO_FLOW":
 elif nodal_status != "SOLVED":
     st.warning(f"Nodal: {nodal_status} - Check Pwh / Tubing.")
 
-# --- 5. CHART ---
+# --- 5. CHART - FIX v7.4.5: Display from Q>0 only, SAME as Z2 ---
+Q_plot = Q_grid[1:]
+P_inflow_plot = P_inflow[1:]
+P_vlp_plot = P_vlp_base[1:]
 fig = go.Figure()
-fig.add_trace(go.Scatter(x=Q_grid, y=P_inflow, mode="lines", name="IPR Vogel", line=dict(color="#1E3A8A", width=3)))
-fig.add_trace(go.Scatter(x=Q_grid, y=P_vlp_base, mode="lines", name=f"VLP Pwh={pwh_input:.0f}", line=dict(color="#EF4444", width=3)))
-# Sensitivity curves - grey dotted, display only
+fig.add_trace(go.Scatter(x=Q_plot, y=P_inflow_plot, mode="lines", name="IPR Vogel", line=dict(color="#1E3A8A", width=3)))
+fig.add_trace(go.Scatter(x=Q_plot, y=P_vlp_plot, mode="lines", name=f"VLP Pwh={pwh_input:.0f}", line=dict(color="#EF4444", width=3)))
 for pwh_s in pwh_list:
     if abs(pwh_s - pwh_input) < 1:
         continue
     Pv = np.array([vlp_pwf(q, pwh_s, Depth, T_res, API, gas_gravity, GOR, WC, tubing_id) for q in Q_grid])
-    fig.add_trace(go.Scatter(x=Q_grid, y=Pv, mode="lines", name=f"VLP Pwh={pwh_s}", line=dict(color="#9CA3AF", width=1, dash="dot")))
+    fig.add_trace(go.Scatter(x=Q_plot, y=Pv[1:], mode="lines", name=f"VLP Pwh={pwh_s}", line=dict(color="#9CA3AF", width=1, dash="dot")))
 if Q_nodal > 0:
     fig.add_trace(go.Scatter(x=[Q_nodal], y=[Pwf_nodal], mode="markers", name=f"Operating {Q_nodal:.0f}", marker=dict(color="#10B981", size=14, symbol="star")))
 if Q_test > 0:
@@ -191,7 +201,6 @@ fig.add_hline(y=Pb, line_dash="dot", line_color="orange", annotation_text=f"Pb {
 fig.update_layout(title=f"ZPro Nodal - {active}", xaxis_title="Q (bpd)", yaxis_title="Pwf (psi)", template="plotly_white", height=480, legend=dict(orientation="h", y=-0.15))
 st.plotly_chart(fig, use_container_width=True)
 
-# --- 6. SENSITIVITY TABLE - Pwh vs Q ---
 sens = []
 for pwh_s in sorted(set([200, 400, 600, 800, 1000] + [pwh_input] + list(pwh_list))):
     Pv = np.array([vlp_pwf(q, pwh_s, Depth, T_res, API, gas_gravity, GOR, WC, tubing_id) for q in Q_grid])
@@ -202,12 +211,10 @@ st.subheader("Sensitivity - Pwh vs Q Nodal")
 st.dataframe(df_sens, use_container_width=True, hide_index=True)
 st.caption("Sensitivity is display only. It does NOT change PI, Q_nodal base, or Chain.")
 
-# --- 7. TABLE - Base Curve ---
 df = pd.DataFrame({"Q (bpd)": np.round(Q_grid, 0), "P_Inflow Vogel (psi)": np.round(P_inflow, 0), "P_VLP Base (psi)": np.round(P_vlp_base, 0)})
 st.dataframe(df.iloc[::5], use_container_width=True, hide_index=True)
-st.caption("Method: IPR Vogel Core | VLP 50 seg, PVT Core | Operating = Intersection | Sensitivity is display only, does not change PI | Core: core_physics.py v7")
+st.caption("Method: IPR Vogel Core | VLP 50 seg, PVT Core + Free Gas Homogeneous | Operating = Intersection | Sensitivity is display only, does not change PI | Core: core_physics.py v7 | Chart: Q=0 Static excluded from display only")
 
-# --- 8. REPORT + DOWNLOAD ---
 results = {
     "PI_from_Z1_bpd_psi": f"{PI_used:.3f}",
     "PI_Source": PI_source,
@@ -222,7 +229,7 @@ results = {
     "T_res_F": f"{T_res:.0f}",
     "Model": model_name,
 }
-download_report(active, "ZPro_Nodal", GW, results, df)
-# Sensitivity CSV as second download
+df_report = df.iloc[1:].reset_index(drop=True)
+download_report(active, "ZPro_Nodal", GW, results, df_report)
 st.download_button("Download Sensitivity Table (.csv)", data=df_sens.to_csv(index=False).encode("utf-8"), file_name=f"{active}_ZPro_Sensitivity.csv", mime="text/csv", use_container_width=True, key="dl_zpro_sens")
 st.caption("© 2026 Eng. Arzaq Al-Tairy | ZPro v7 | Z-PETROL v7")
