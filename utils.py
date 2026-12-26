@@ -303,7 +303,7 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
     _norm_keys = [_norm(k) for k, _ in result_items]
     if "flowregime" in _norm_keys and "regime" in _norm_keys:
         result_items = [(k, v) for k, v in result_items if _norm(k) != "regime"]
-            def _lookup(key):
+        def _lookup(key):
         k = _norm(key)
         exact = {
             "boatpwftest": ("RB/STB", "Vasquez-Beggs Bo at Pwf"), "boatpwf": ("RB/STB", "Vasquez-Beggs Bo at Pwf"),
@@ -702,5 +702,4 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
     with c1:
         st.download_button(f"Download {page_name} Report", data=html_report.encode("utf-8"), file_name=f"{well_name}_{page_name}_Report.html", mime="text/html", use_container_width=True, key=f"dl_report_{page_name}")
     with c2:
-        st.download_button(f"Download {page_name} Curve (.csv)", data=df_curve.to_csv(index=False).encode("utf-8"), file_name=f"{well_name}_{page_name}_Curve.csv", mime="text/csv", use_container_width=True, key=f"dl_curve_{page_name}")
-        
+        st.download_button(f"Download {page_name} Curve (.csv)", data=df_curve.to_csv(index=False).encode("utf-8"), file_name=f"{well_name}_{page_name}_Curve.csv", mime="text/csv", use_container_width=True, key=f"dl_curve_{page_name}")  
