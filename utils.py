@@ -1,7 +1,7 @@
 # utils.py - Z-PETROL v8.14 FIXED | Sidebar + Auth + Global Well + Chain
-# v8.14 FIX: _lookup indentation fixed. Was defined inside
-#          if flowregime/regime, causing UnboundLocalError in report.
-#          Now defined unconditionally. No calc changed.
+# v8.14 FIX: download_report was defined inside sidebar_global_well
+#          after return, and its body was dedented.
+#          Now defined at module level. No calc changed.
 import streamlit as st
 import pandas as pd
 
@@ -211,11 +211,12 @@ def sidebar_global_well():
         st.success(f"Active: {active} | {mode_chain}")
         st.caption(f"Pr {GW['Pr']:.0f} | Q_test {GW['Q_test']:.0f} | PI {GW['PI']:.3f} | Pb {GW['Pb']:.0f}")
     return active, GW, mode_chain
-    def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=None):
-        from datetime import datetime
-        import html as _html
-        import math as _math
-        results_dict = results_dict or {}
+
+def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=None):
+    from datetime import datetime
+    import html as _html
+    import math as _math
+    results_dict = results_dict or {}
 
     def _norm(k):
         return str(k).lower().replace(" ", "").replace("_", "").replace("-", "")
@@ -662,4 +663,4 @@ def sidebar_global_well():
     with c1:
         st.download_button(f"Download {page_name} Report", data=html_report.encode("utf-8"), file_name=f"{well_name}_{page_name}_Report.html", mime="text/html", use_container_width=True, key=f"dl_report_{page_name}")
     with c2:
-        st.download_button(f"Download {page_name} Curve (.csv)", data=df_curve.to_csv(index=False).encode("utf-8"), file_name=f"{well_name}_{page_name}_Curve.csv", mime="text/csv", use_container_width=True, key=f"dl_curve_{page_name}") 
+        st.download_button(f"Download {page_name} Curve (.csv)", data=df_curve.to_csv(index=False).encode("utf-8"), file_name=f"{well_name}_{page_name}_Curve.csv", mime="text/csv", use_container_width=True, key=f"dl_curve_{page_name}")
