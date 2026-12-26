@@ -5,6 +5,8 @@
 # v8.1 FIX: tune_status_display = Tuned by Skin in Live KPI (was TUNED_BY_SKIN raw).
 # v8.1 FIX: Method caption uses x instead of * so Markdown does not eat it (was 141.2Bomu).
 # v8.0 FIX: df_report = Q-first [Q, Pwf]. Skin 2 decimals everywhere. T_res from GW only.
+# v8.2 LAB PVT: Optional Use Lab PVT (Bo/mu Manual) in Z1 sidebar. Default OFF = Vasquez-Beggs, unchanged.
+#               ON = Bo/mu_o from Global Well Advanced. No core_physics change. Pwf_test reads Pwf_test first.
 import streamlit as st
 import numpy as np
 import pandas as pd
@@ -25,7 +27,7 @@ Pb = float(GW.get("Pb", 2500))
 kh = float(GW.get("kh", 1500))
 S_orig = float(GW.get("S", 5.0))
 Q_test = float(GW.get("Q_test", 0) or 0)
-Pwf_test = float(GW.get("Pwf", Pr * 0.66) or Pr * 0.66)
+Pwf_test = float(GW.get("Pwf_test", GW.get("Pwf", Pr * 0.66)) or Pr * 0.66)
 GOR = float(GW.get("GOR", 800) or 800)
 API = float(GW.get("API", 35) or 35)
 WC = float(GW.get("WC", 20) or 20)
@@ -84,10 +86,20 @@ with st.sidebar:
     st.caption("By Arzaq Altairy")
 
 pvt = pvt_at(Pwf_test, T_res, API, gas_gravity, GOR)
-Bo = pvt["Bo"]
-mu_o = pvt["mu_o"]
 Rs = pvt["Rs"]
 Zf = pvt["Z"]
+
+with st.sidebar:
+    use_lab_pvt = st.checkbox("Use Lab PVT (Bo / mu Manual)", value=False, key="z1_lab_pvt",
+                              help="OFF = Vasquez-Beggs (default). ON = Bo/mu from Global Well Advanced.")
+    if use_lab_pvt:
+        Bo = float(GW.get("Bo", pvt["Bo"]) or pvt["Bo"])
+        mu_o = float(GW.get("mu_o", pvt["mu_o"]) or pvt["mu_o"])
+        st.success(f"Lab PVT ON: Bo={Bo:.3f} | mu_o={mu_o:.2f}")
+    else:
+        Bo = pvt["Bo"]
+        mu_o = pvt["mu_o"]
+        st.caption(f"Vasquez-Beggs: Bo={Bo:.3f} | mu_o={mu_o:.2f}")
 
 PI_darcy = darcy_pi(kh, Bo, mu_o, re_rw, S_orig)
 if use_tuning and Q_test > 0:
