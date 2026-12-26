@@ -1,4 +1,4 @@
-# utils.py - Z-PETROL v8.12 FINAL - LOCKED | Sidebar + Auth + Global Well + Chain
+# utils.py - Z-PETROL v8.13 FINAL - LOCKED | Sidebar + Auth + Global Well + Chain
 # CLEAN RULES:
 # 1. No reports.py. Single report = download_report() here.
 # 2. Input table = TRUE inputs only. No Bo / mu / PI in Input.
@@ -41,6 +41,7 @@
 #     Cause: ZESP _pump_factor = max(0.2, ...) creates non-physical horizontal tail. No ZESP calc, no TDH/Stages changed.
 #     Z1/Z2/ZPro/WellMind/FieldSense/ZAssistant unchanged. Label untouched.
 # 19. v8.12 FIX: Added "Pwf_test" key alongside "Pwf" in Single/Excel/Manual GW. No key removed, no calc changed.
+# 20. v8.13 FIX: Fixed _lookup indentation. Chart labels ONLY: Test left of red dot, Operating above green dot.
 import streamlit as st
 import pandas as pd
 
@@ -90,7 +91,7 @@ def check_password():
     with c1:
         login = st.button("Login →", type="primary", use_container_width=True, key="login_btn")
     with c2:
-        st.markdown('<div style="font-size:12.5px; color:#94A3B8; padding-top:10px; text-align:right;">v8.12.0 • 2026</div>', unsafe_allow_html=True)
+        st.markdown('<div style="font-size:12.5px; color:#94A3B8; padding-top:10px; text-align:right;">v8.13.0 • 2026</div>', unsafe_allow_html=True)
     st.markdown("</div>", unsafe_allow_html=True)
     st.markdown("""
     <div style="text-align:center; margin-top:16px; font-size:12.5px; color:#94A3B8; line-height:1.6;">
@@ -585,15 +586,6 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
                     except Exception:
                         tdh_line = ""
                 test_dot = ""
-                if qt is not None:
-                    lx = min(X(qt) + 8, W - R - 140)
-                    ly = Y(pt) - 10
-                    if op is not None and abs(Y(pt) - Y(op[1])) < 24:
-                        ly = Y(pt) - 22
-                    if ly < T + 6:
-                        ly = Y(pt) + 16
-                    ly = min(max(ly, T + 8), H - B - 4)
-                                    test_dot = ""
                 if qt is not None:
                     lx = X(qt) - 8
                     ly = Y(pt) + 14
