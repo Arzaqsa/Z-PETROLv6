@@ -211,7 +211,7 @@ def sidebar_global_well():
         st.success(f"Active: {active} | {mode_chain}")
         st.caption(f"Pr {GW['Pr']:.0f} | Q_test {GW['Q_test']:.0f} | PI {GW['PI']:.3f} | Pb {GW['Pb']:.0f}")
     return active, GW, mode_chain
-def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=None):
+   def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=None):
     from datetime import datetime
     import html as _html
     import math as _math
@@ -662,4 +662,4 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
     with c1:
         st.download_button(f"Download {page_name} Report", data=html_report.encode("utf-8"), file_name=f"{well_name}_{page_name}_Report.html", mime="text/html", use_container_width=True, key=f"dl_report_{page_name}")
     with c2:
-        st.download_button(f"Download {page_name} Curve (.csv)", data=df_curve.to_csv(index=False).encode("utf-8"), file_name=f"{well_name}_{page_name}_Curve.csv", mime="text/csv", use_container_width=True, key=f"dl_curve_{page_name}")
+        st.download_button(f"Download {page_name} Curve (.csv)", data=df_curve.to_csv(index=False).encode("utf-8"), file_name=f"{well_name}_{page_name}_Curve.csv", mime="text/csv", use_container_width=True, key=f"dl_curve_{page_name}") 
