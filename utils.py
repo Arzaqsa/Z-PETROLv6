@@ -304,8 +304,8 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
     if "flowregime" in _norm_keys and "regime" in _norm_keys:
         result_items = [(k, v) for k, v in result_items if _norm(k) != "regime"]
         def _lookup(key):
-        k = _norm(key)
-        exact = {
+            k = _norm(key)
+            exact = {
             "boatpwftest": ("RB/STB", "Vasquez-Beggs Bo at Pwf"), "boatpwf": ("RB/STB", "Vasquez-Beggs Bo at Pwf"),
             "bo": ("RB/STB", "Vasquez-Beggs"), "muoatpwftest": ("cp", "Vasquez-Beggs mu_o at Pwf"),
             "muoatpwf": ("cp", "Vasquez-Beggs mu_o at Pwf"), "muo": ("cp", "Vasquez-Beggs"), "mu": ("cp", "Vasquez-Beggs"),
