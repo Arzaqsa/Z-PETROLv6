@@ -211,7 +211,7 @@ def sidebar_global_well():
         st.success(f"Active: {active} | {mode_chain}")
         st.caption(f"Pr {GW['Pr']:.0f} | Q_test {GW['Q_test']:.0f} | PI {GW['PI']:.3f} | Pb {GW['Pb']:.0f}")
     return active, GW, mode_chain
-   def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=None):
+    def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=None):
     from datetime import datetime
     import html as _html
     import math as _math
