@@ -1,47 +1,7 @@
-# utils.py - Z-PETROL v8.13 FINAL - LOCKED | Sidebar + Auth + Global Well + Chain
-# CLEAN RULES:
-# 1. No reports.py. Single report = download_report() here.
-# 2. Input table = TRUE inputs only. No Bo / mu / PI in Input.
-# 3. download_report() = Display only. It NEVER calculates PI. It reads results_dict.
-# 4. PI priority: PI_Tuned > PI_Used > PI. Never first key starting with "pi".
-# 5. Chart = PROSPER-Style, Y inverted (0 top, Pr bottom). PVT in 1.5 section. Diagnosis in section 4.
-# 6. v8.1 FIX: _fmt -> PI = 3 decimals, Q/AOF/Qb = 0 decimals, Skin = 2 decimals, Efficiency = 1 decimal. Live = Report.
-# 7. v8.1 FIX: Sidebar caption PI = 3 decimals (was 2 decimals).
-# 8. v8.0 FIX: Tuning_Status mapped. Chart accepts Q-first df_curve [Q, Pwf].
-# 9. v8.2 FIX: _lookup for Z2 keys: pifromz1, tubingid, pwhthp, pisource, nodalstatus. Z2 chart title = Nodal - IPR vs VLP.
-#    Z2 Operating Point now shown in report chart (was Test only). Z2 IPR label = IPR (Vogel). Z1 unchanged.
-# 10. v8.3 FIX: Same Z2 report fixes applied to ZPro: chart title = Nodal - IPR vs VLP, IPR label = IPR (Vogel).
-#     Gap_to_Test mapped: unit STB/D, 0 decimals. Z1 / Z2 unchanged.
-# 11. v8.4 FIX: ZESP report: chart title = ESP - Pump Curve - Head vs Rate, label = Pump Curve (Approx),
-#     Y-axis = Head (ft), Pb line + Test point suppressed (they are pressure, not Head).
-#     Results title = 2. RESULTS - ESP Design. Z1 / Z2 / ZPro unchanged.
-# 12. v8.5 FIX: PIP was formatted as PI (3 decimals) because "pi" in "pip" -> 2027.000. Now PIP = 0 decimals, psi.
-#     _lookup: PIP unit = psi, NOT bpd/psi. Same substring bug fixed.
-#     ZESP chart Y-axis NO LONGER inverted: 0 at bottom, max at top. Z1/Z2/ZPro IPR charts stay inverted (PROSPER).
-#     ZESP + Z1 / Z2 / ZPro unchanged otherwise. ZESP v8 LOCKED.
-# 13. v8.6 FIX: WellMind report: Results title = 2. RESULTS - WellMind DCA (was Darcy PI + Vogel IPR).
-#     _fmt: >=100 = 0 decimals (was 1 decimal -> 379.0, 800.0, 150.0). Now Actual=379, GOR=800, Breakthrough=150.
-#     _lookup: WellMind keys mapped - Actual/Expected/Gap=STB/D, Gap pct=%, Breakthrough=days, PI Used = Z1 Tuned or GW Manual.
-#     WellMind chart SKIPPED in report (time-based, NOT IPR). App chart is correct. Z1/Z2/ZPro/ZESP unchanged.
-# 14. v8.7 FIX: FieldSense report: Title = FieldSense - Field Monitoring (was Workover Economics).
-#     Results title = 2. RESULTS - FieldSense Monitoring (was Darcy PI + Vogel IPR).
-#     _lookup: FieldSense keys mapped - Q Live/Q Expected/Gap=STB/D, Gap pct=%, PI Live, Skin Live, Ps, GFR.
-#     _skin_live priority += skintunedz1, skinlive -> footer Skin: 2.20 (Tuned), NOT 5.0 (Initial).
-#     Chart title = FieldSense - Live vs Vogel, label = Expected Vogel.
-#     Diagnosis section filled from Status when FieldSense sends no diagnosis. Z1/Z2/ZPro/ZESP/WellMind unchanged.
-# 15. v8.8 FIX: ZAssistant report: Title = ZAssistant - AI Assistant v8 (was generic ZAssistant - Professional Report).
-#     Results title = 2. RESULTS - ZAssistant Summary (was Darcy PI + Vogel IPR).
-#     _lookup: ZAssistant keys mapped - Q Nodal/Pwf Nodal/Q Vogel/Gap Test=STB/D/psi/%, AI Engine/Model=-.
-#     ZAssistant chart SKIPPED in report (summary row, NOT IPR). Z1/Z2/ZPro/ZESP/WellMind/FieldSense unchanged.
-# 16. v8.9 FIX: Z2/ZPro report chart labels ONLY - Test label above, Operating label below, Pb label shifted if close.
-#     No calculation, no IPR, no VLP, no Z1/Z2/ZPro/ZESP/WellMind/FieldSense/ZAssistant logic changed. Z2 code untouched.
-# 17. v8.10 FIX: ZESP report chart ONLY - Operating Point (Q Design, TDH) + TDH horizontal line now drawn from results.
-#     Reads Q_Design_bpd + TDH_ft that ZESP already sends. No ZESP calculation changed. Z1/Z2/ZPro/WellMind/FieldSense/ZAssistant unchanged.
-# 18. v8.11 FIX: ZESP report chart ONLY - Cut flat tail (display only). Truncate curve at first point reaching min Head.
-#     Cause: ZESP _pump_factor = max(0.2, ...) creates non-physical horizontal tail. No ZESP calc, no TDH/Stages changed.
-#     Z1/Z2/ZPro/WellMind/FieldSense/ZAssistant unchanged. Label untouched.
-# 19. v8.12 FIX: Added "Pwf_test" key alongside "Pwf" in Single/Excel/Manual GW. No key removed, no calc changed.
-# 20. v8.13 FIX: Fixed _lookup indentation. Chart labels ONLY: Test left of red dot, Operating above green dot.
+# utils.py - Z-PETROL v8.14 FIXED | Sidebar + Auth + Global Well + Chain
+# v8.14 FIX: _lookup indentation fixed. Was defined inside
+#          if flowregime/regime, causing UnboundLocalError in report.
+#          Now defined unconditionally. No calc changed.
 import streamlit as st
 import pandas as pd
 
@@ -91,7 +51,7 @@ def check_password():
     with c1:
         login = st.button("Login →", type="primary", use_container_width=True, key="login_btn")
     with c2:
-        st.markdown('<div style="font-size:12.5px; color:#94A3B8; padding-top:10px; text-align:right;">v8.13.0 • 2026</div>', unsafe_allow_html=True)
+        st.markdown('<div style="font-size:12.5px; color:#94A3B8; padding-top:10px; text-align:right;">v8.14.0 • 2026</div>', unsafe_allow_html=True)
     st.markdown("</div>", unsafe_allow_html=True)
     st.markdown("""
     <div style="text-align:center; margin-top:16px; font-size:12.5px; color:#94A3B8; line-height:1.6;">
@@ -251,7 +211,6 @@ def sidebar_global_well():
         st.success(f"Active: {active} | {mode_chain}")
         st.caption(f"Pr {GW['Pr']:.0f} | Q_test {GW['Q_test']:.0f} | PI {GW['PI']:.3f} | Pb {GW['Pb']:.0f}")
     return active, GW, mode_chain
-
 def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=None):
     from datetime import datetime
     import html as _html
@@ -303,9 +262,10 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
     _norm_keys = [_norm(k) for k, _ in result_items]
     if "flowregime" in _norm_keys and "regime" in _norm_keys:
         result_items = [(k, v) for k, v in result_items if _norm(k) != "regime"]
-        def _lookup(key):
-            k = _norm(key)
-            exact = {
+
+    def _lookup(key):
+        k = _norm(key)
+        exact = {
             "boatpwftest": ("RB/STB", "Vasquez-Beggs Bo at Pwf"), "boatpwf": ("RB/STB", "Vasquez-Beggs Bo at Pwf"),
             "bo": ("RB/STB", "Vasquez-Beggs"), "muoatpwftest": ("cp", "Vasquez-Beggs mu_o at Pwf"),
             "muoatpwf": ("cp", "Vasquez-Beggs mu_o at Pwf"), "muo": ("cp", "Vasquez-Beggs"), "mu": ("cp", "Vasquez-Beggs"),
@@ -702,4 +662,4 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
     with c1:
         st.download_button(f"Download {page_name} Report", data=html_report.encode("utf-8"), file_name=f"{well_name}_{page_name}_Report.html", mime="text/html", use_container_width=True, key=f"dl_report_{page_name}")
     with c2:
-        st.download_button(f"Download {page_name} Curve (.csv)", data=df_curve.to_csv(index=False).encode("utf-8"), file_name=f"{well_name}_{page_name}_Curve.csv", mime="text/csv", use_container_width=True, key=f"dl_curve_{page_name}")  
+        st.download_button(f"Download {page_name} Curve (.csv)", data=df_curve.to_csv(index=False).encode("utf-8"), file_name=f"{well_name}_{page_name}_Curve.csv", mime="text/csv", use_container_width=True, key=f"dl_curve_{page_name}")
