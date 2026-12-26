@@ -593,12 +593,15 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
                     if ly < T + 6:
                         ly = Y(pt) + 16
                     ly = min(max(ly, T + 8), H - B - 4)
-                    test_dot = f'<circle cx="{X(qt):.1f}" cy="{Y(pt):.1f}" r="4.5" fill="#DC2626" stroke="white" stroke-width="1.5" /><text x="{lx:.1f}" y="{ly:.1f}" font-size="9" fill="#DC2626">Test: Q={qt:,.0f}, Pwf={pt:,.0f}</text>'
+                                    test_dot = ""
+                if qt is not None:
+                    lx = X(qt) - 8
+                    ly = Y(pt) + 14
+                    ly = min(max(ly, T + 8), H - B - 4)
+                    test_dot = f'<circle cx="{X(qt):.1f}" cy="{Y(pt):.1f}" r="4.5" fill="#DC2626" stroke="white" stroke-width="1.5" /><text x="{lx:.1f}" y="{ly:.1f}" font-size="9" fill="#DC2626" text-anchor="end">Test: Q={qt:,.0f}, Pwf={pt:,.0f}</text>'
                 op_dot = ""
                 if op:
-                    _op_label_y = Y(op[1]) + 18
-                    if qt is not None and abs(Y(op[1]) - Y(pt)) < 24:
-                        _op_label_y = Y(op[1]) + 26
+                    _op_label_y = Y(op[1]) - 10
                     _op_label_y = min(max(_op_label_y, T + 8), H - B - 4)
                     if _is_zesp:
                         _op_label = f"Design: Q={op[0]:,.0f}, TDH={op[1]:,.0f} ft"
