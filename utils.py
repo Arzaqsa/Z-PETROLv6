@@ -1,7 +1,4 @@
-# utils.py - Z-PETROL v8.14 FINAL - LOCKED | Sidebar + Auth + Global Well + Chain
-# v8.14 FIX: Upload reader accepts Tab-separated CSV / single-cell TSV rows.
-#   pd.read_csv(sep=None) sniffs comma/tab. Single-column Excel with tabs split into columns.
-#   No calculation changed. Z1/Z2/ZPro/ZESP/WellMind/FieldSense/ZAssistant unchanged.
+# utils.py - Z-PETROL v8.13 FINAL - LOCKED | Sidebar + Auth + Global Well + Chain
 # CLEAN RULES:
 # 1. No reports.py. Single report = download_report() here.
 # 2. Input table = TRUE inputs only. No Bo / mu / PI in Input.
@@ -95,7 +92,7 @@ def check_password():
     with c1:
         login = st.button("Login →", type="primary", use_container_width=True, key="login_btn")
     with c2:
-        st.markdown('<div style="font-size:12.5px; color:#94A3B8; padding-top:10px; text-align:right;">v8.14.0 • 2026</div>', unsafe_allow_html=True)
+        st.markdown('<div style="font-size:12.5px; color:#94A3B8; padding-top:10px; text-align:right;">v8.13.0 • 2026</div>', unsafe_allow_html=True)
     st.markdown("</div>", unsafe_allow_html=True)
     st.markdown("""
     <div style="text-align:center; margin-top:16px; font-size:12.5px; color:#94A3B8; line-height:1.6;">
@@ -166,13 +163,9 @@ def sidebar_global_well():
         if uploaded is not None:
             try:
                 if uploaded.name.endswith(".csv"):
-                    df_lib = pd.read_csv(uploaded, sep=None, engine="python")
+                    df_lib = pd.read_csv(uploaded)
                 else:
                     df_lib = pd.read_excel(uploaded)
-                if len(df_lib.columns) == 1 and "\t" in str(df_lib.columns[0]):
-                    _cols = [c.strip() for c in str(df_lib.columns[0]).split("\t")]
-                    _rows = [str(r).split("\t") for r in df_lib.iloc[:, 0]]
-                    df_lib = pd.DataFrame(_rows, columns=_cols)
                 df_lib.columns = [str(c).strip() for c in df_lib.columns]
                 st.success(f"Loaded {len(df_lib)} well(s)")
             except Exception as e:
