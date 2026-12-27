@@ -1,10 +1,14 @@
-# pages/02_Z2_Advanced_IPR.py - Z2 v8.1 FINAL | Z-PETROL v8
+# pages/02_Z2_Advanced_IPR.py - Z2 v8.2 FINAL | Z-PETROL v8
 # TEMPLATE = Z1 v8.1. Same Hero + KPI Cards + Section Title + Y inverted + results = floats.
 # RULES:
 # 1. NO Re-Tuning. Z1 already tuned PI by Skin. Z2 reads PI from Chain.
 # 2. Chain PI is float, NOT dict. Use utils.get_chain_pi().
 # 3. NO local VLP. VLP = core_physics.vlp_pwf_segmented() ONLY. Z2 does NOT define vlp_pwf().
 # 4. v8.1 FIX: st.metric -> KPI Cards. results strings -> floats. Chart Y inverted. Skin 2 decimals. T_res from GW only.
+# 5. v8.2 FIX: Sync VLP widgets (T_res/gg/Tubing/THP) when active well changes.
+#    Streamlit ignores value= after first render when key= is set,
+#    so THP stayed on previous well (Blind2 kept Blind1 THP 1193).
+#    No calculation changed. IPR/VLP/Nodal untouched.
 import streamlit as st
 import numpy as np
 import pandas as pd
@@ -73,6 +77,15 @@ if has_error:
     st.stop()
 if PI_source.startswith("GW Manual"):
     st.warning("Z1 not run yet. PI is from Library / Manual. Run Z1 first for tuned PI.")
+
+# v8.2 FIX: Sync VLP widgets when active well changes.
+_sync_sig = (active, mode_chain, round(THP_GW, 1), round(Tubing_ID_GW, 3))
+if st.session_state.get("z2_synced_sig") != _sync_sig:
+    st.session_state["z2_synced_sig"] = _sync_sig
+    st.session_state["z2_Tres"] = float(GW.get("T_F", 180) or 180)
+    st.session_state["z2_gg"] = float(GW.get("gas_gravity", 0.75) or 0.75)
+    st.session_state["z2_tub"] = float(Tubing_ID_GW)
+    st.session_state["z2_pwh"] = float(THP_GW)
 
 with st.sidebar:
     st.markdown("---")
@@ -180,4 +193,4 @@ results = {
 }
 df_report = df.iloc[1:].reset_index(drop=True)
 download_report(active, "Z2", GW, results, df_report)
-st.caption("© 2026 Eng. Arzaq Al-Tairy | Z2 v8.1 FINAL | Z-PETROL v8")
+st.caption("© 2026 Eng. Arzaq Al-Tairy | Z2 v8.2 FINAL | Z-PETROL v8")
