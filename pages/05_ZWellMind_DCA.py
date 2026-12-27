@@ -1,4 +1,4 @@
-# pages/05_ZWellMind_DCA.py - WellMind v8 FINAL - LOCKED | Z-PETROL v8
+# pages/05_ZWellMind_DCA.py - WellMind v8.2 FINAL | Z-PETROL v8
 # RULES:
 # 1. PI from Z1 Chain (float). Pwf from ZPro Chain (float). No dicts.
 # 2. Expected Rate = Vogel ONLY. Locked, NOT editable.
@@ -7,7 +7,10 @@
 # 5. Shut-off: WC_new = kh-weighted, Calculated NOT Assumed. No PLT = No Calculation.
 # 6. Professional Layout: Header + Audit + KPI Cards (ZPro-Style) + Tabs + Report
 # 7. v8 FIX: KPI = ZPro-Style cards, NOT st.metric(). Section headers = ZESP style.
-#    Calculations UNCHANGED from v7. Chain UNCHANGED.
+# 8. v8.2 FIX: Sync widgets when well changes (Streamlit ignores value= after
+#    first render). Fake defaults zeroed: OOIP/RF/kh/WC_layer = 0 = Cannot
+#    Calculate. frac 50/50 removed. results = floats, NOT strings.
+#    No calculation changed. Arps/Chan/Vogel untouched.
 import streamlit as st
 import pandas as pd
 import numpy as np
@@ -36,24 +39,23 @@ else:
     PI_source = "GW Manual (Z1 NOT run)"
 Pwf_global_raw = st.session_state.get("chain_Pwf_nodal", None)
 Pwf_global = float(Pwf_global_raw) if Pwf_global_raw is not None else float(GW.get("Pwf", Pr * 0.66))
+Pwf_source = "Z2/ZPro Chain" if Pwf_global_raw is not None else "GW Pwf_test"
 THP_GW = float(GW.get("THP", 150) or 150)
 GOR_GW = float(GW.get("GOR", 800) or 800)
 
-# --- ZPro-Style helpers - same as ZESP v8 ---
 def _kpi(label, value, sub):
     return f"<div style='background:white; border:1px solid #E2E8F0; border-radius:12px; padding:14px 16px; margin-bottom:10px; box-shadow:0 1px 3px rgba(15,23,42,0.06);'><div style='font-size:11px; letter-spacing:1px; color:#1E3A8A; font-weight:700; text-transform:uppercase;'>{label}</div><div style='font-size:28px; font-weight:800; color:#0F172A; margin:6px 0 2px 0; line-height:1.1;'>{value}</div><div style='font-size:12px; color:#64748B;'>{sub}</div></div>"
 
 def _section(title):
     st.markdown(f"<div style='background:#1E3A8A; color:white; font-size:13px; font-weight:800; padding:8px 12px; border-radius:8px; margin:16px 0 10px 0;'>{title}</div>", unsafe_allow_html=True)
 
-# --- 1. HEADER ---
 st.markdown(f"""
 <div style="background: linear-gradient(135deg,#0F172A,#1E3A8A); padding:22px; border-radius:12px; color:white;">
   <div style="display:flex; justify-content:space-between; align-items:center;">
     <div>
       <h1 style="margin:0; font-size:28px;">Z WellMind AI - V8</h1>
       <p style="margin:6px 0 0 0; opacity:0.85; font-size:14px;">Diagnoses Underperformance | Arps | Chan Piecewise | Layer Allocation (kh) | SPE-PRMS | Well: {active} | Field: {field}</p>
-      <p style="margin:4px 0 0 0; font-size:13px; opacity:0.9;">PI from Z1: {PI_used:.3f} ({PI_source}) | Pwf from ZPro: {Pwf_global:.0f} psi | Expected by Vogel</p>
+      <p style="margin:4px 0 0 0; font-size:13px; opacity:0.9;">PI from Z1: {PI_used:.3f} ({PI_source}) | Pwf ({Pwf_source}): {Pwf_global:.0f} psi | Expected by Vogel</p>
     </div>
     <div style="text-align:right; font-size:13px; opacity:0.9;">
       <div>Z-PETROL v8</div>
@@ -63,21 +65,30 @@ st.markdown(f"""
 </div>
 """, unsafe_allow_html=True)
 
-# --- 2. AUDIT BAR ---
 st.markdown(f"""
 <div style="background:#F1F5F9; padding:10px 14px; border-radius:8px; border-left:4px solid #1E3A8A; font-size:13px; margin:12px 0;">
-  <b>Source:</b> {mode_chain} &nbsp;|&nbsp; <b>PI Source:</b> {PI_source} &nbsp;|&nbsp; <b>Pwf Source:</b> ZPro Chain &nbsp;|&nbsp; <b>Expected:</b> Vogel ONLY, NOT Darcy, NOT Editable &nbsp;|&nbsp; <b>Version:</b> v8.0.0
+  <b>Source:</b> {mode_chain} &nbsp;|&nbsp; <b>PI Source:</b> {PI_source} &nbsp;|&nbsp; <b>Pwf Source:</b> {Pwf_source} &nbsp;|&nbsp; <b>Expected:</b> Vogel ONLY, NOT Darcy, NOT Editable &nbsp;|&nbsp; <b>Version:</b> v8.2.0
 </div>
 """, unsafe_allow_html=True)
+
+# v8.2 FIX: Sync widgets when well / chain Pwf changes
+_sync_sig = (active, mode_chain, round(Pwf_global, 0), round(THP_GW, 1), round(GOR_GW, 0))
+if st.session_state.get("wm_synced_sig") != _sync_sig:
+    st.session_state["wm_synced_sig"] = _sync_sig
+    st.session_state["wm_well"] = active
+    st.session_state["wm_form"] = field
+    st.session_state["wm_pwf"] = float(Pwf_global)
+    st.session_state["wm_gor"] = int(GOR_GW)
+    st.session_state["wm_thp"] = float(THP_GW)
 
 with st.sidebar:
     st.header("Well")
     well_name = st.text_input("Well Name", active, key="wm_well")
     operator_name = st.text_input("Operator", "Ministry of Oil & Minerals", key="wm_op")
-    formation = st.text_input("Formation", "Alif Sandstone", key="wm_form")
+    formation = st.text_input("Formation", field, key="wm_form")
     st.markdown("---")
     st.header("Expected - Vogel, NOT Darcy")
-    pwf_input = st.number_input("Pwf (psi) - Current", value=float(Pwf_global), step=50.0, key="wm_pwf", help="From ZPro Chain. Change only if you measured a new Pwf.")
+    pwf_input = st.number_input("Pwf (psi) - Current", value=float(Pwf_global), step=50.0, key="wm_pwf", help="From Chain. Change only if you measured a new Pwf.")
     expected_auto = float(vogel_q(Pr, Pb, PI_used, pwf_input))
     st.caption(f"Vogel Expected: {expected_auto:.0f} bpd @ Pwf {pwf_input:.0f} psi")
     expected_rate = float(expected_auto)
@@ -89,13 +100,13 @@ with st.sidebar:
     esp_amps = st.number_input("ESP Amps (A)", value=0.0, step=5.0, key="wm_amps")
     st.markdown("---")
     st.header("Reservoir - MB")
-    ooip = st.number_input("OOIP (MMSTB)", value=50.0, step=1.0, key="wm_ooip")
-    rf_expected = st.number_input("Expected RF (%)", value=30.0, step=5.0, key="wm_rf")
-    n_wells_field = st.number_input("Wells in Field", value=10, step=1, key="wm_nw")
+    ooip = st.number_input("OOIP (MMSTB) - 0 = No MB", value=0.0, step=1.0, key="wm_ooip")
+    rf_expected = st.number_input("Expected RF (%)", value=0.0, step=5.0, key="wm_rf")
+    n_wells_field = st.number_input("Wells in Field", value=1, step=1, key="wm_nw")
     st.markdown("---")
     st.header("Data")
     uploaded_file = st.file_uploader("Upload CSV", type="csv", key="wm_csv")
-    st.code("Date, Oil_Rate_bpd, WaterCut_%")
+    st.code("Date, Oil_Rate, WaterCut")
     st.markdown("---")
     st.header("Model")
     model_mode = st.selectbox("Model Type", ["Auto - Best by AIC", "Hyperbolic", "Exponential", "Harmonic (b=1)"], key="wm_model")
@@ -113,10 +124,10 @@ with st.sidebar:
     st.markdown("---")
     st.header("Shut-off Screening - Layer Data")
     st.caption("From PLT / Log. If you don't have it, Screening = Cannot Calculate. No guessing.")
-    kh_high = st.number_input("kh High-k Layer (md-ft) - Water Zone", value=800.0, step=50.0, key="wm_kh_high")
-    kh_low = st.number_input("kh Low-k Layer (md-ft) - Oil Zone", value=200.0, step=50.0, key="wm_kh_low")
-    wc_high = st.number_input("WC High-k Layer (%) - from PLT", value=95.0, step=5.0, key="wm_wc_high")
-    wc_low = st.number_input("WC Low-k Layer (%) - from PLT", value=20.0, step=5.0, key="wm_wc_low")
+    kh_high = st.number_input("kh High-k Layer (md-ft) - Water Zone", value=0.0, step=50.0, key="wm_kh_high")
+    kh_low = st.number_input("kh Low-k Layer (md-ft) - Oil Zone", value=0.0, step=50.0, key="wm_kh_low")
+    wc_high = st.number_input("WC High-k Layer (%) - from PLT", value=0.0, step=5.0, key="wm_wc_high")
+    wc_low = st.number_input("WC Low-k Layer (%) - from PLT", value=0.0, step=5.0, key="wm_wc_low")
     has_plt = st.checkbox("I have PLT / Log data (kh is measured)", value=False, key="wm_has_plt")
     st.caption("By Arzaq Altairy")
 
@@ -137,7 +148,7 @@ for c in df.columns:
 df = df.rename(columns=col_map)
 if "WaterCut_%" not in df.columns: df["WaterCut_%"] = 0.0
 if "Date" not in df.columns or "Oil_Rate_bpd" not in df.columns:
-    st.error("CSV must have Date, Oil_Rate_bpd, WaterCut_%"); st.stop()
+    st.error("CSV must have Date, Oil_Rate, WaterCut"); st.stop()
 df["Date"] = pd.to_datetime(df["Date"]); df = df.sort_values("Date").reset_index(drop=True)
 df["Days"] = (df["Date"] - df["Date"].min()).dt.days
 df = df[df["Oil_Rate_bpd"] > 0].copy(); df["WaterCut_%"] = df["WaterCut_%"].fillna(0).clip(0, 99.9)
@@ -312,8 +323,8 @@ q_total_now = float(q[-1])
 wc_now_frac = float(wc[-1]/100.0)
 q_liq_now = q_total_now / max(1-wc_now_frac, 0.05) if wc_now_frac < 0.99 else q_total_now * 5
 kh_sum = kh_high + kh_low
-frac_high = kh_high / kh_sum if kh_sum>0 else 0.5
-frac_low = kh_low / kh_sum if kh_sum>0 else 0.5
+frac_high = kh_high / kh_sum if kh_sum>0 else 0.0
+frac_low = kh_low / kh_sum if kh_sum>0 else 0.0
 q_liq_high = q_liq_now * frac_high
 q_liq_low = q_liq_now * frac_low
 q_water_high = q_liq_high * (wc_high/100.0)
@@ -330,10 +341,10 @@ delta_profit = profit_after - profit_before
 payout_shutoff = workover_cost / delta_profit if delta_profit>0 else 9999
 
 if chan_type in ["BREAKTHROUGH", "BREAKTHROUGH_LIKELY"]:
-    shutoff_valid = has_plt
-    shutoff_status = "CALCULATED (PLT + Breakthrough)" if has_plt else "CONDITIONAL - BREAKTHROUGH CONFIRMED, NEED PLT TO DECIDE Channeling vs Coning"
+    shutoff_valid = has_plt and kh_sum > 0
+    shutoff_status = "CALCULATED (PLT + Breakthrough)" if shutoff_valid else "CONDITIONAL - BREAKTHROUGH CONFIRMED, NEED PLT TO DECIDE Channeling vs Coning"
 elif "Channeling" in chan_diag:
-    shutoff_valid = has_plt
+    shutoff_valid = has_plt and kh_sum > 0
     shutoff_status = "CALCULATED (PLT + Chan)" if shutoff_valid else "SCREENING ONLY - Need PLT / Log"
 elif "Coning" in chan_diag:
     shutoff_valid = False
@@ -372,7 +383,6 @@ elif gap_pct>30 or future_wc[-1]>80 or daily_profit_now<0: rec_code,color,tc,rec
 elif gap_pct>15 or future_wc[-1]>60: rec_code,color,tc,rec="WARNING","#FEF3C7","#92400E",top["Fault"]
 else: rec_code,color,tc,rec="STABLE","#D1FAE5","#065F46","Stable. Monitor weekly."
 
-# --- 3. KPI - ZPro-Style Cards ---
 _section("WELLMIND - DIAGNOSIS RESULTS")
 c1,c2,c3,c4 = st.columns(4)
 with c1:
@@ -464,10 +474,13 @@ with tab4:
     st.markdown(f"- **Chan:** {chan_diag}")
     st.markdown(f"- **WC Now:** {wc[-1]:.0f}% | **Oil Now:** {q[-1]:.0f} bpd | **Liquid Now:** {q_liq_now:.0f} bpd | **Water Now:** {current_qw:.0f} bpd")
     st.markdown("---")
-    st.markdown("**Layer Allocation (from kh you entered):**")
-    c1,c2 = st.columns(2)
-    c1.markdown(f"**High-k (Water Zone)**\n- kh: {kh_high:.0f} md-ft ({frac_high*100:.0f}%)\n- Liquid: {q_liq_high:.0f} bpd\n- Oil: {q_oil_high:.0f} bpd\n- Water: {q_water_high:.0f} bpd\n- WC: {wc_high:.0f}%")
-    c2.markdown(f"**Low-k (Oil Zone)**\n- kh: {kh_low:.0f} md-ft ({frac_low*100:.0f}%)\n- Liquid: {q_liq_low:.0f} bpd\n- Oil: {q_oil_low:.0f} bpd\n- Water: {q_water_low:.0f} bpd\n- WC: {wc_low:.0f}%")
+    if kh_sum > 0:
+        st.markdown("**Layer Allocation (from kh you entered):**")
+        c1,c2 = st.columns(2)
+        c1.markdown(f"**High-k (Water Zone)**\n- kh: {kh_high:.0f} md-ft ({frac_high*100:.0f}%)\n- Liquid: {q_liq_high:.0f} bpd\n- Oil: {q_oil_high:.0f} bpd\n- Water: {q_water_high:.0f} bpd\n- WC: {wc_high:.0f}%")
+        c2.markdown(f"**Low-k (Oil Zone)**\n- kh: {kh_low:.0f} md-ft ({frac_low*100:.0f}%)\n- Liquid: {q_liq_low:.0f} bpd\n- Oil: {q_oil_low:.0f} bpd\n- Water: {q_water_low:.0f} bpd\n- WC: {wc_low:.0f}%")
+    else:
+        st.markdown("**Layer Allocation: Cannot Calculate - kh not entered (No PLT).**")
     st.markdown("---")
     if shutoff_valid:
         st.success(f"After Shutting High-k: Oil {q_oil_after:.0f} bpd | Water {q_water_after:.0f} bpd | Liquid {q_liq_after:.0f} bpd | **WC_new = {wc_after_calc:.0f}% (Calculated)**")
@@ -480,32 +493,31 @@ with tab4:
         st.markdown(f"- **Next Step:** Send Oil After ({q_oil_after:.0f} bpd) + WC_new ({wc_after_calc:.0f}%) to ZESP as new Q Target / WC for re-design. Do NOT overwrite GW automatically - Engineer decides.")
     else:
         st.warning(f"**Cannot Calculate WC_new.** Reason: {shutoff_status}")
-        st.markdown(f"- Calculated WC if you had PLT would be: **{wc_after_calc:.0f}%** - but this is **ILLUSTRATIVE ONLY**, not valid without PLT.")
         st.markdown("- **Required to validate:** PLT to confirm which layer produces water, Log kh, and Core / RFT.")
-        st.markdown("- **Do NOT use** the illustrative WC for ZESP design. Use only after PLT.")
+        st.markdown("- **Do NOT use** any illustrative WC for ZESP design. Use only after PLT.")
     st.caption("Ref: Chan (1995) Water Control Diagnostic, Bailey et al. Water Control, SPE. Fractional Flow: fw = 1 / (1 + (ko/kw)*(mu_w/mu_o)) - implied in PLT WC_layer.")
 
 results_wm = {
-    "PI_Used": f"{PI_used:.3f}",
+    "PI_Used": float(PI_used),
     "PI_Source": PI_source,
-    "Pwf_Current": f"{pwf_input:.0f}",
-    "Expected_Vogel_bpd": f"{expected_rate:.0f}",
-    "Actual_Now_bpd": f"{q[-1]:.0f}",
-    "Gap_bpd": f"{gap:.0f}",
-    "Gap_pct": f"{gap_pct:.0f}%",
+    "Pwf_Current": float(pwf_input),
+    "Expected_Vogel_bpd": float(expected_rate),
+    "Actual_Now_bpd": float(q[-1]),
+    "Gap_bpd": float(gap),
+    "Gap_pct": float(gap_pct),
     "Top_Fault": top["Fault"],
-    "Top_Confidence": f"{top['Confidence']:.0f}%",
+    "Top_Confidence": float(top["Confidence"]),
     "Model": best_model,
-    "b_value": f"{b_val:.2f}",
-    "R2": f"{r2_val:.3f}",
-    "EUR_Remaining_STB": f"{eur_rem:.0f}",
-    "NPV_USD": f"{npv_fc:.0f}",
+    "b_value": float(b_val),
+    "R2": float(r2_val),
+    "EUR_Remaining_STB": float(eur_rem),
+    "NPV_USD": float(npv_fc),
     "Chan_Diagnosis": chan_diag,
-    "Breakthrough_Day": f"{bt_day:.0f}",
+    "Breakthrough_Day": float(bt_day),
     "Shutoff_Status": shutoff_status,
-    "WC_New_Calc_pct": f"{wc_after_calc:.0f}%",
+    "WC_New_Calc_pct": float(wc_after_calc) if shutoff_valid else 0.0,
 }
 df_wm = pd.DataFrame({"Date": df["Date"], "Oil_Rate_bpd": q, "Arps_Fit_bpd": q_fit, "WaterCut_pct": wc})
 download_report(active, "WellMind_DCA", GW, results_wm, df_wm)
 st.caption("Method: Arps + Dmin 5% + SEC 5yr + Chan Piecewise (WOR + WOR' + Breakthrough) + Layer Allocation kh + SPE-PRMS | Expected by Vogel from Core | Monte Carlo qi/Di/b | Core: core_physics.py v8.1")
-st.caption("© 2026 Eng. Arzaq Al-Tairy | WellMind v8 | Z-PETROL v8")
+st.caption("© 2026 Eng. Arzaq Al-Tairy | WellMind v8.2 | Z-PETROL v8")
