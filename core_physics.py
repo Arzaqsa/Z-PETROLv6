@@ -10,6 +10,10 @@
 #    vlp_pwf() Old kept for backward compat only.
 # 7. v8.1 FIX: Added vlp_pwf_segmented() - 50 seg, PVT per seg, Free Gas. Moved from Z2 v7 to Core.
 # 8. v8.0 FIX: validate duplicate condition removed. No physics change.
+# 9. v8.2 FIX: VLP unit correction. Bg = 0.00504*Z*T/P is rb/scf, so free-gas
+#    volume Qo*GOR_free*Bg is already rb/d. Removed erroneous /5.615 (double
+#    bbl->ft3 conversion). Live-oil density now by mass balance incl. dissolved
+#    gas mass: rho_o = (62.4*gamma_o + 0.01357*Rs*gamma_g)/Bo.
 import numpy as np
 
 def validate_well_inputs(Pr, Pb, Q_test, Pwf_test, GOR, API, WC, Depth):
@@ -224,7 +228,9 @@ def vlp_pwf(Q_liq, Qo, Qw, GOR, Rs, Z, T_F, P_wh, Depth, Tubing_ID, API, WC, gas
     if Q_liq is None or Q_liq <= 0:
         return float(P_wh)
     gamma_o = 141.5 / (API + 131.5) if API else 0.85
-    rho_o = gamma_o * 62.4
+    # v8.2: Live-oil density by mass balance (oil mass + dissolved gas mass) / Bo.
+    # Old rho_o = gamma_o*62.4 omitted dissolved-gas mass. Bo approx 1.1 here (legacy path).
+    rho_o = (gamma_o * 62.4 + 0.01357 * float(Rs) * float(gas_gravity)) / 1.1
     rho_w = 62.4
     GOR_free = max(0.0, float(GOR) - float(Rs))
     T_R = float(T_F) + 460.0
@@ -233,7 +239,8 @@ def vlp_pwf(Q_liq, Qo, Qw, GOR, Rs, Z, T_F, P_wh, Depth, Tubing_ID, API, WC, gas
     rho_g = 2.7 * P_avg * float(gas_gravity) / (float(Z) * T_R) if Z > 0 else 0.0
     V_o = float(Qo) * 1.1
     V_w = float(Qw) * 1.0
-    V_g = float(Qo) * GOR_free * Bg / 5.615 if Qo > 0 else 0.0
+    # v8.2: Bg [rb/scf] * Qo [STB/d] * GOR_free [scf/STB] = rb/d. No /5.615.
+    V_g = float(Qo) * GOR_free * Bg if Qo > 0 else 0.0
     V_total = V_o + V_w + V_g
     if V_total <= 0:
         rho_mix = rho_o
@@ -281,9 +288,13 @@ def vlp_pwf_segmented(Q, Pwh, Depth, T_res, API, gas_gravity, GOR, WC, tubing_id
         GOR_free = max(float(GOR) - Rs, 0.0)
         T_R = T_i + 460.0
         Bg = 0.00504 * max(Zf, 0.1) * T_R / max(P, 50.0)
-        V_g = Qo * GOR_free * Bg / 5.615 if Qo > 0 else 0.0
+        # v8.2: Bg [rb/scf] * Qo [STB/d] * GOR_free [scf/STB] = rb/d, same unit as V_o.
+        # Old /5.615 was a double bbl->ft3 conversion and shrank free gas 5.615x.
+        V_g = Qo * GOR_free * Bg if Qo > 0 else 0.0
         V_total = V_o + V_w + V_g
-        rho_o = gamma_o * 62.4 / max(Bo, 1.0)
+        # v8.2: Live-oil density by mass balance: (STO mass + dissolved gas mass) / Bo.
+        # 0.01357 converts Rs*gamma_g [scf/STB] to lb/ft3. Old formula omitted gas mass.
+        rho_o = (gamma_o * 62.4 + 0.01357 * Rs * float(gas_gravity)) / max(Bo, 1.0)
         rho_w = 62.4
         rho_g = 2.684 * float(gas_gravity) * max(P, 50.0) / (max(Zf, 0.1) * T_R)
         if V_total > 1e-9:
