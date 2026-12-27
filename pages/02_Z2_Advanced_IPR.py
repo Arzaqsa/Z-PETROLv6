@@ -97,7 +97,7 @@ P_vlp = np.array([vlp_pwf_segmented(q, pwh_input, Depth, T_res, API, gas_gravity
 diff = P_inflow - P_vlp
 idx = np.where(np.diff(np.sign(diff)) != 0)[0]
 if len(idx) > 0:
-    i = idx[0]
+    i = idx[-1]  # Stable operating point = LAST crossing (VLP U-shape has 2 intersections)
     denom = abs(diff[i]) + abs(diff[i + 1])
     Q_nodal = float(Q_grid[i] + (Q_grid[i + 1] - Q_grid[i]) * abs(diff[i]) / denom if denom > 0 else Q_grid[i])
     Pwf_nodal = float(vogel_pwf(Pr, Pb, PI_used, Q_nodal))
