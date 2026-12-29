@@ -147,7 +147,7 @@ def sidebar_global_well():
         st.caption(f"Pr {GW['Pr']:.0f} | Q_test {GW['Q_test']:.0f} | Pb {GW['Pb']:.0f} | THP {GW['THP']:.0f}")
         st.session_state["active_well_key"]=f"{GW['field']}|{active}";st.session_state["active_GW"]=GW
     return active,GW,mode_chain
-    def download_report(well_name,page_name,GW,results_dict,df_curve,diagnosis=None):
+def download_report(well_name,page_name,GW,results_dict,df_curve,diagnosis=None):
     from datetime import datetime
     import html as _html,math as _math
     results_dict=results_dict or {}
