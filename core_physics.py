@@ -1,23 +1,20 @@
-# core_physics.py - Z-PETROL v8.1 FINAL - LOCKED | Single Source of Truth
-# PROSPER-Style: Darcy + Vogel + Skin Tuning + Vasquez-Beggs + DAK + VLP
+# core_physics.py - Z-PETROL v9.0 | Single Source of Truth
+# PROSPER-Style: Darcy + Vogel + Skin Tuning + Vasquez-Beggs + DAK + Beggs-Brill VLP
 # RULES:
 # 1. No Factor tuning. Tuning = Skin only.
 # 2. No overwrite of Q_test. Q_test is measured.
 # 3. No hardcoded well. All inputs passed in.
 # 4. Vogel has 3 cases: Pr > Pb, Pr == Pb, Pr < Pb
 # 5. No Hard Clip. Validation returns warnings, does not clip.
-# 6. VLP lives HERE ONLY. Z2 / ZPro / ZESP call vlp_pwf_segmented(), they do NOT have their own VLP.
-#    vlp_pwf() Old kept for backward compat only.
-# 7. v8.1 FIX: Added vlp_pwf_segmented() - 50 seg, PVT per seg, Free Gas. Moved from Z2 v7 to Core.
-# 8. v8.0 FIX: validate duplicate condition removed. No physics change.
-# 9. v8.2 FIX: VLP unit correction. Bg = 0.00504*Z*T/P is rb/scf, so free-gas
-#    volume Qo*GOR_free*Bg is already rb/d. Removed erroneous /5.615 (double
-#    bbl->ft3 conversion). Live-oil density now by mass balance incl. dissolved
-#    gas mass: rho_o = (62.4*gamma_o + 0.01357*Rs*gamma_g)/Bo.
+# 6. VLP lives HERE ONLY. vlp_pwf_segmented() Q = TOTAL LIQUID bpd.
+#    Caller converts: Q_liq = Q_oil / (1 - WC/100). IPR Q = OIL always.
+# 7. v9.0: PVT calibrated to Pb: Rs(Pb) = GOR. Separator correction removed
+#    (was using segment P,T). Undersaturated viscosity added (Vasquez-Beggs).
+# 8. v9.0: VLP = Beggs-Brill with slip holdup + flow pattern + inclination.
+#    Optional MD_ft / roughness_ft. Default vertical, Depth = TVD = MD.
 import numpy as np
 
 def validate_well_inputs(Pr, Pb, Q_test, Pwf_test, GOR, API, WC, Depth):
-    """Returns list of (level, message). level = ERROR / WARNING / OK"""
     msgs = []
     if Pr is None or Pr <= 0:
         msgs.append(("ERROR", "Pr must be > 0 psi"))
@@ -58,7 +55,6 @@ def get_model_recommendation(Pr, Pb):
         return "Pure Vogel - Pr == Pb"
 
 def darcy_pi(kh, Bo, mu, re_rw, S):
-    """PI = kh / [141.2 * Bo * mu * (ln(re/rw) - 0.75 + S)]"""
     if kh <= 0 or Bo <= 0 or mu <= 0 or re_rw <= 1:
         return 0.0
     denom = 141.2 * Bo * mu * (np.log(re_rw) - 0.75 + S)
@@ -67,7 +63,6 @@ def darcy_pi(kh, Bo, mu, re_rw, S):
     return float(kh / denom)
 
 def pi_to_skin(kh, Bo, mu, re_rw, PI):
-    """Inverse: given PI, find S. Used for tuning."""
     if PI is None or PI <= 0 or kh <= 0 or Bo <= 0 or mu <= 0 or re_rw is None or re_rw <= 1:
         return None
     term = kh / (141.2 * Bo * mu * PI)
@@ -148,49 +143,54 @@ def tune_skin(Pr, Pb, kh, Bo, mu, re_rw, S_orig, Q_test, Pwf_test):
         status = "TUNED_BY_SKIN"
     return float(PI_tuned), float(S_tuned), status
 
-def pvt_at(P, T_F, API, gas_gravity, GOR):
-    """Returns Rs, Bo, Z, mu_o. Used by ALL apps."""
+def _rs_vasquez_beggs(P, T_F, API, gamma_g):
+    T_R = T_F + 460.0
+    if API <= 30:
+        C1, C2, C3 = 0.0362, 1.0937, 25.7240
+    else:
+        C1, C2, C3 = 0.0178, 1.1870, 23.9310
+    return C1 * gamma_g * (max(P, 1.0) ** C2) * np.exp(C3 * API / T_R)
+
+def _bo_vasquez_beggs(Rs, T_F, API, gamma_g):
+    if API <= 30:
+        C1, C2, C3 = 4.677e-4, 1.751e-5, -1.811e-8
+    else:
+        C1, C2, C3 = 4.670e-4, 1.100e-5, 1.337e-9
+    term = API / gamma_g if gamma_g > 0 else 50.0
+    Bo = 1.0 + C1 * Rs + C2 * (T_F - 60.0) * term + C3 * Rs * (T_F - 60.0) * term
+    return max(Bo, 1.0)
+
+def _mu_live(Rs, T_F, API):
+    Zc = 3.0324 - 0.02023 * API
+    Y = 10 ** Zc
+    X = Y * (max(T_F, 1.0) ** -1.163)
+    mu_od = max(10 ** X - 1.0, 0.5)
+    A = 10.715 * (Rs + 100) ** (-0.515)
+    B = 5.44 * (Rs + 150) ** (-0.338)
+    return max(A * (mu_od ** B), 0.2)
+
+def pvt_at(P, T_F, API, gas_gravity, GOR, Pb=None):
+    """Returns Rs, Bo, Z, mu_o. Pb optional: if given, Rs calibrated so Rs(Pb)=GOR."""
     if P is None or P <= 0:
         return {"Rs": 0.0, "Bo": 1.0, "Z": 1.0, "mu_o": 1.0, "gamma_gs": float(gas_gravity)}
-    try:
-        if P > 114.7:
-            corr = 1.0 + 5.912e-5 * API * T_F * np.log10(P / 114.7)
+    gamma_g = float(gas_gravity)
+    # Rs: Vasquez-Beggs, calibrated to measured Pb when available (PROSPER PVT match)
+    Rs_raw = _rs_vasquez_beggs(P, T_F, API, gamma_g)
+    if Pb is not None and Pb > 0 and GOR and GOR > 0:
+        Rs_at_Pb = _rs_vasquez_beggs(Pb, T_F, API, gamma_g)
+        if Rs_at_Pb > 0:
+            Rs = Rs_raw * (float(GOR) / Rs_at_Pb)
         else:
-            corr = 1.0
-        g_gs = gas_gravity / corr if corr > 0 else gas_gravity
-    except Exception:
-        g_gs = gas_gravity
-    if P < 125 or P > 5000 or GOR > 2070:
-        try:
-            term = (P / 18.2 + 1.4) * 10 ** (0.0125 * API - 0.00091 * T_F)
-            Rs = min(max(g_gs * term ** 1.2048, 0), GOR)
-        except Exception:
-            Rs = 0.0
+            Rs = Rs_raw
     else:
-        try:
-            T_R = T_F + 460.0
-            if API <= 30:
-                C1, C2, C3 = 0.0362, 1.0937, 25.7240
-            else:
-                C1, C2, C3 = 0.0178, 1.1870, 23.9310
-            Rs = C1 * g_gs * (P ** C2) * np.exp(C3 * API / T_R)
-            Rs = min(max(Rs, 0.0), GOR)
-        except Exception:
-            Rs = 0.0
-    try:
-        if API <= 30:
-            C1, C2, C3 = 4.677e-4, 1.751e-5, -1.811e-8
-        else:
-            C1, C2, C3 = 4.670e-4, 1.100e-5, 1.337e-9
-        term = API / g_gs if g_gs > 0 else 50.0
-        Bo = 1.0 + C1 * Rs + C2 * (T_F - 60.0) * term + C3 * Rs * (T_F - 60.0) * term
-        Bo = max(Bo, 1.0)
-    except Exception:
-        Bo = 1.0
+        Rs = Rs_raw
+    Rs = float(min(max(Rs, 0.0), float(GOR) if GOR else Rs))
+    Bo = float(_bo_vasquez_beggs(Rs, T_F, API, gamma_g))
+    # Z: Dranchuk-Abou-Kassem + Sutton pseudocriticals
     try:
         T_R = T_F + 460.0
-        P_pc = 677 + 15 * gas_gravity - 37.5 * gas_gravity ** 2
-        T_pc = 168 + 325 * gas_gravity - 12.5 * gas_gravity ** 2
+        P_pc = 677 + 15 * gamma_g - 37.5 * gamma_g ** 2
+        T_pc = 168 + 325 * gamma_g - 12.5 * gamma_g ** 2
         P_pr = P / P_pc
         T_pr = T_R / T_pc
         if P_pr < 0.01:
@@ -199,124 +199,145 @@ def pvt_at(P, T_F, API, gas_gravity, GOR):
             A1, A2, A3, A4, A5 = 0.3265, -1.0700, -0.5339, 0.01569, -0.05165
             A6, A7, A8, A9, A10, A11 = 0.5475, -0.7361, 0.1844, 0.1056, 0.6134, 0.7210
             Z = 0.9
-            for _ in range(25):
+            for _ in range(50):
                 rho_pr = 0.27 * P_pr / (Z * T_pr) if Z > 0 else 0.1
                 Z_new = 1 + (A1 + A2 / T_pr + A3 / T_pr ** 3 + A4 / T_pr ** 4 + A5 / T_pr ** 5) * rho_pr \
                     + (A6 + A7 / T_pr + A8 / T_pr ** 2) * rho_pr ** 2 \
                     - A9 * (A7 / T_pr + A8 / T_pr ** 2) * rho_pr ** 5 \
                     + A10 * (1 + A11 * rho_pr ** 2) * (rho_pr ** 2 / T_pr ** 3) * np.exp(-A11 * rho_pr ** 2)
-                if abs(Z_new - Z) < 1e-7:
+                if abs(Z_new - Z) < 1e-9:
                     Z = Z_new
                     break
                 Z = 0.5 * Z + 0.5 * Z_new
-            Z = max(0.5, min(1.2, Z))
     except Exception:
         Z = 0.9
-    try:
-        Zc = 3.0324 - 0.02023 * API
-        Y = 10 ** Zc
-        X = Y * (T_F ** -1.163)
-        mu_od = max(10 ** X - 1.0, 0.5)
-        A = 10.715 * (Rs + 100) ** (-0.515)
-        B = 5.44 * (Rs + 150) ** (-0.338)
-        mu_o = max(A * (mu_od ** B), 0.2)
-    except Exception:
-        mu_o = 1.0
-    return {"Rs": float(Rs), "Bo": float(Bo), "Z": float(Z), "mu_o": float(mu_o), "gamma_gs": float(g_gs)}
+    # mu_o: Beggs-Robinson live oil; above Pb Vasquez-Beggs undersaturated correction
+    mu_o = _mu_live(Rs, T_F, API)
+    if Pb is not None and Pb > 0 and P > Pb:
+        mu_b = _mu_live(float(GOR) if GOR else Rs, T_F, API)
+        m = 2.6 * (P ** 1.187) * np.exp(-11.513 - 8.98e-5 * P)
+        mu_o = mu_b * (P / Pb) ** m
+    return {"Rs": float(Rs), "Bo": float(Bo), "Z": float(Z), "mu_o": float(mu_o), "gamma_gs": gamma_g}
 
-def vlp_pwf(Q_liq, Qo, Qw, GOR, Rs, Z, T_F, P_wh, Depth, Tubing_ID, API, WC, gas_gravity):
-    if Q_liq is None or Q_liq <= 0:
-        return float(P_wh)
-    gamma_o = 141.5 / (API + 131.5) if API else 0.85
-    # v8.2: Live-oil density by mass balance (oil mass + dissolved gas mass) / Bo.
-    # Old rho_o = gamma_o*62.4 omitted dissolved-gas mass. Bo approx 1.1 here (legacy path).
-    rho_o = (gamma_o * 62.4 + 0.01357 * float(Rs) * float(gas_gravity)) / 1.1
-    rho_w = 62.4
-    GOR_free = max(0.0, float(GOR) - float(Rs))
-    T_R = float(T_F) + 460.0
-    P_avg = max(float(P_wh) + 500.0, 100.0)
-    Bg = 0.00504 * float(Z) * T_R / P_avg if P_avg > 0 else 0.0
-    rho_g = 2.7 * P_avg * float(gas_gravity) / (float(Z) * T_R) if Z > 0 else 0.0
-    V_o = float(Qo) * 1.1
-    V_w = float(Qw) * 1.0
-    # v8.2: Bg [rb/scf] * Qo [STB/d] * GOR_free [scf/STB] = rb/d. No /5.615.
-    V_g = float(Qo) * GOR_free * Bg if Qo > 0 else 0.0
-    V_total = V_o + V_w + V_g
-    if V_total <= 0:
-        rho_mix = rho_o
-    else:
-        rho_mix = (V_o * rho_o + V_w * rho_w + V_g * rho_g) / V_total
-    hydrostatic = rho_mix * float(Depth) / 144.0
-    friction = 0.02 * (float(Q_liq) / 1000.0) ** 2 * (float(Depth) / 8000.0) * 100.0
-    return float(P_wh + hydrostatic + friction)
-
-def get_vlp_curve(Q_grid, GOR, Rs, Z, T_F, P_wh, Depth, Tubing_ID, API, WC, gas_gravity):
-    out = []
-    for q in Q_grid:
-        qo = float(q) * (1.0 - float(WC) / 100.0)
-        qw = float(q) * (float(WC) / 100.0)
-        out.append(vlp_pwf(q, qo, qw, GOR, Rs, Z, T_F, P_wh, Depth, Tubing_ID, API, WC, gas_gravity))
-    return np.array(out)
-
-# --- VLP Segmented v8.1 - CANONICAL for Z2 / ZPro / ZESP ---
-# Moved from Z2 v7 to Core. Z2/ZPro/ZESP MUST call this, no local VLP.
-# Physics: 50 segments, PVT from pvt_at() per segment, Free Gas Homogeneous, Hydrostatic + Friction.
-# Q=0 point is NOT excluded here. Pages exclude it from DISPLAY only.
-def vlp_pwf_segmented(Q, Pwh, Depth, T_res, API, gas_gravity, GOR, WC, tubing_id):
+# --- VLP Beggs-Brill v9.0 - CANONICAL for Z2 / ZPro / ZESP ---
+# Q = TOTAL LIQUID bpd. Depth = TVD ft. MD_ft optional, default = Depth (vertical).
+def vlp_pwf_segmented(Q, Pwh, Depth, T_res, API, gas_gravity, GOR, WC, tubing_id,
+                      MD_ft=None, roughness_ft=0.0006, T_surf=80.0, Pb=None):
     if Q is None or Q < 0:
         Q = 0.0
     if tubing_id is None or tubing_id <= 0 or Depth is None or Depth <= 0:
         return float(Pwh)
+    TVD = float(Depth)
+    MD = float(MD_ft) if MD_ft and MD_ft >= TVD else TVD
+    theta_deg = np.degrees(np.arcsin(min(TVD / MD, 1.0)))  # from horizontal, 90 = vertical
     N = 50
-    dz = float(Depth) / N
+    dz_md = MD / N
+    dz_tvd = TVD / N
     P = float(Pwh)
-    T_surf = 80.0
     D_ft = float(tubing_id) / 12.0
     area_ft2 = np.pi * (D_ft / 2.0) ** 2
     fw = max(0.0, min(1.0, float(WC) / 100.0))
     gamma_o = 141.5 / (131.5 + float(API)) if API > -131 else 0.85
+    Qo = Q * (1 - fw)
+    Qw = Q * fw
     for i in range(N):
-        depth_i = (i + 0.5) * dz
-        T_i = T_surf + (float(T_res) - T_surf) * (depth_i / float(Depth))
-        pvt = pvt_at(max(P, 50), T_i, API, gas_gravity, GOR)
-        Bo, Zf, mu_o = pvt["Bo"], pvt["Z"], pvt["mu_o"]
-        Rs = pvt["Rs"]
-        Qo = Q * (1 - fw)
-        Qw = Q * fw
+        depth_i = (i + 0.5) * dz_tvd
+        T_i = T_surf + (float(T_res) - T_surf) * (depth_i / TVD)
+        pvt = pvt_at(max(P, 50), T_i, API, gas_gravity, GOR, Pb=Pb)
+        Bo, Zf, mu_o, Rs = pvt["Bo"], pvt["Z"], pvt["mu_o"], pvt["Rs"]
         V_o = Qo * Bo
         V_w = Qw * 1.0
+        V_l = V_o + V_w
         GOR_free = max(float(GOR) - Rs, 0.0)
         T_R = T_i + 460.0
-        Bg = 0.00504 * max(Zf, 0.1) * T_R / max(P, 50.0)
-        # v8.2: Bg [rb/scf] * Qo [STB/d] * GOR_free [scf/STB] = rb/d, same unit as V_o.
-        # Old /5.615 was a double bbl->ft3 conversion and shrank free gas 5.615x.
-        V_g = Qo * GOR_free * Bg if Qo > 0 else 0.0
-        V_total = V_o + V_w + V_g
-        # v8.2: Live-oil density by mass balance: (STO mass + dissolved gas mass) / Bo.
-        # 0.01357 converts Rs*gamma_g [scf/STB] to lb/ft3. Old formula omitted gas mass.
+        Bg = 0.00504 * max(Zf, 0.1) * T_R / max(P, 50.0)  # rb/scf
+        V_g = Qo * GOR_free * Bg if Qo > 0 else 0.0      # rb/d
+        V_total = V_l + V_g
         rho_o = (gamma_o * 62.4 + 0.01357 * Rs * float(gas_gravity)) / max(Bo, 1.0)
         rho_w = 62.4
-        rho_g = 2.684 * float(gas_gravity) * max(P, 50.0) / (max(Zf, 0.1) * T_R)
-        if V_total > 1e-9:
-            rho_mix = (V_o * rho_o + V_w * rho_w + V_g * rho_g) / V_total
+        rho_g = 2.699 * float(gas_gravity) * max(P, 50.0) / (max(Zf, 0.1) * T_R)
+        rho_l = (V_o * rho_o + V_w * rho_w) / V_l if V_l > 1e-9 else rho_o
+        if V_total <= 1e-9:
+            rho_s = (1 - fw) * rho_o + fw * rho_w
+            P = P + rho_s * dz_tvd / 144.0
+            continue
+        # Superficial velocities ft/s
+        conv = 5.615 / 86400.0 / area_ft2
+        v_sl = V_l * conv
+        v_sg = V_g * conv
+        v_m = v_sl + v_sg
+        lam = V_l / V_total  # no-slip liquid fraction
+        rho_ns = rho_l * lam + rho_g * (1 - lam)
+        # Beggs-Brill flow pattern
+        NFr = v_m ** 2 / (32.2 * D_ft) if D_ft > 0 else 0.0
+        lam_c = max(lam, 1e-6)
+        L1 = 316 * lam_c ** 0.302
+        L2 = 0.0009252 * lam_c ** -2.4684
+        L3 = 0.10 * lam_c ** -1.4516
+        L4 = 0.5 * lam_c ** -6.738
+        if (lam < 0.01 and NFr < L1) or (lam >= 0.01 and NFr < L2):
+            pattern = "segregated"
+        elif lam >= 0.01 and L2 <= NFr <= L3:
+            pattern = "transition"
+        elif (0.01 <= lam < 0.4 and L3 < NFr <= L1) or (lam >= 0.4 and L3 < NFr <= L4):
+            pattern = "intermittent"
         else:
-            rho_mix = (1 - fw) * rho_o + fw * rho_w
-        q_total_ft3s = V_total * 5.615 / 86400.0
-        v_mix = q_total_ft3s / max(area_ft2, 1e-6)
-        mu_mix_cps = max(mu_o * (1 - fw) + 1.0 * fw, 0.2)
-        mu_lbfts = mu_mix_cps * 0.000672
-        Re = rho_mix * max(v_mix, 0.01) * D_ft / max(mu_lbfts, 1e-6)
+            pattern = "distributed"
+        coef = {"segregated": (0.98, 0.4846, 0.0868),
+                "intermittent": (0.845, 0.5351, 0.0173),
+                "distributed": (1.065, 0.5824, 0.0609)}
+        def holdup_horizontal(pat):
+            a, b, c = coef[pat]
+            return a * lam_c ** b / max(NFr, 1e-6) ** c
+        if pattern == "transition":
+            A_tr = (L3 - NFr) / (L3 - L2) if L3 > L2 else 0.0
+            HL0 = A_tr * holdup_horizontal("segregated") + (1 - A_tr) * holdup_horizontal("intermittent")
+            pat_c = "intermittent"
+        else:
+            HL0 = holdup_horizontal(pattern)
+            pat_c = pattern
+        HL0 = max(HL0, lam)  # holdup cannot be below no-slip fraction
+        # Inclination correction, uphill
+        sigma = 30.0  # dynes/cm, typical oil-gas
+        Nlv = 1.938 * v_sl * (rho_l / sigma) ** 0.25
+        ccoef = {"segregated": (0.011, -3.768, 3.539, -1.614),
+                 "intermittent": (2.96, 0.305, -0.4473, 0.0978),
+                 "distributed": (0.0, 0.0, 0.0, 0.0)}
+        d, e, f_, g_ = ccoef[pat_c]
+        if d > 0:
+            C = (1 - lam) * np.log(max(d * lam_c ** e * max(Nlv, 1e-6) ** f_ * max(NFr, 1e-6) ** g_, 1e-12))
+            C = max(C, 0.0)
+        else:
+            C = 0.0
+        th = np.radians(theta_deg)
+        psi = 1 + C * (np.sin(1.8 * th) - (1.0 / 3.0) * np.sin(1.8 * th) ** 3)
+        HL = HL0 * psi
+        if theta_deg > 80:
+            HL = HL * 0.924  # Payne correction for vertical flow
+        HL = min(max(HL, lam), 1.0)
+        rho_s = rho_l * HL + rho_g * (1 - HL)
+        # Friction: Moody no-slip x Beggs-Brill two-phase multiplier
+        mu_l = max(mu_o * (1 - fw) + 1.0 * fw, 0.2)
+        mu_ns_cps = mu_l * lam + 0.02 * (1 - lam)
+        Re = rho_ns * max(v_m, 0.01) * D_ft / max(mu_ns_cps * 0.000672, 1e-9)
         if Re < 2000:
-            f = max(64.0 / max(Re, 1.0), 0.02)
+            f_ns = 64.0 / max(Re, 1.0)
         else:
-            f = 0.316 * Re ** (-0.25)
-            f = max(min(f, 0.05), 0.012)
-        dP_fric = f * (dz / D_ft) * rho_mix * v_mix ** 2 / (2 * 32.2) / 144.0
-        dP_hydro = rho_mix * dz / 144.0
+            f_ns = (-1.8 * np.log10((roughness_ft / D_ft / 3.7) ** 1.11 + 6.9 / Re)) ** -2  # Haaland, Darcy
+        y = lam / max(HL ** 2, 1e-9)
+        if 1.0 < y < 1.2:
+            s = np.log(2.2 * y - 1.2)
+        else:
+            ln_y = np.log(max(y, 1e-9))
+            denom_s = -0.0523 + 3.182 * ln_y - 0.8725 * ln_y ** 2 + 0.01853 * ln_y ** 4
+            s = ln_y / denom_s if abs(denom_s) > 1e-9 else 0.0
+        f_tp = f_ns * np.exp(s)
+        dP_fric = f_tp * (dz_md / D_ft) * rho_ns * v_m ** 2 / (2 * 32.2) / 144.0
+        dP_hydro = rho_s * dz_tvd / 144.0
         P = P + dP_hydro + dP_fric
         if P > 15000:
             break
     return float(P)
 
-def get_vlp_segmented_curve(Q_grid, Pwh, Depth, T_res, API, gas_gravity, GOR, WC, tubing_id):
-    return np.array([vlp_pwf_segmented(q, Pwh, Depth, T_res, API, gas_gravity, GOR, WC, tubing_id) for q in Q_grid])
+def get_vlp_segmented_curve(Q_grid, Pwh, Depth, T_res, API, gas_gravity, GOR, WC, tubing_id, **kw):
+    return np.array([vlp_pwf_segmented(q, Pwh, Depth, T_res, API, gas_gravity, GOR, WC, tubing_id, **kw) for q in Q_grid])
