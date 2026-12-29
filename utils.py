@@ -58,6 +58,9 @@ def _norm_well_key(well_key):
     if not well_key:
         return well_key
     k = str(well_key).strip().lower()
+    if "|" in k:
+        field, well = k.split("|", 1)
+        return field.strip() + "|" + _norm_well_key(well)
     for suf in ["-cal", "_cal", " cal", "-blind", "_blind", " blind",
                 "-test", "_test", " test", "-calibration", "-validation"]:
         if k.endswith(suf):
@@ -96,6 +99,26 @@ def get_template_df():
                           "kh": 1500, "Skin": 5.0, "PI": 2.5, "Bo": 1.25, "mu_o": 1.2, "re_rw": 2000,
                           "T_F": 180, "gas_gravity": 0.75, "Tubing_ID": 2.875, "THP": 150}])
 
+# مخزن ثابت لا يعتمد على حالة الودجت، يمنع التصفر عند التنقل بين الصفحات
+def _persist():
+    return st.session_state.setdefault("_global_well_persist", {})
+
+def _seed(key, default):
+    p = _persist()
+    if key not in st.session_state:
+        st.session_state[key] = p.get(key, default)
+
+def _save(keys):
+    p = _persist()
+    for k in keys:
+        if k in st.session_state:
+            p[k] = st.session_state[k]
+
+_MANUAL_KEYS = ["man_well", "man_field", "man_Pr", "man_Pb", "man_Q", "man_Pwf",
+                "man_GOR", "man_API", "man_WC", "man_Depth", "man_kh", "man_S",
+                "man_Bo", "man_mu", "man_re_rw", "man_T", "man_gas_grav",
+                "man_PI", "man_tubing", "man_thp", "man_md"]
+
 def sidebar_global_well():
     try:
         from core_physics import validate_well_inputs, get_model_recommendation
@@ -104,7 +127,9 @@ def sidebar_global_well():
     with st.sidebar:
         st.markdown("### Z-PETROL v9")
         st.caption("Global Well Library")
-        mode_chain = st.radio("Well Mode", ["Global Well (Excel / Manual)", "Single Mode (Per-App Input)"], index=0, key="well_mode_v9")
+        _seed("well_mode_v9", "Global Well (Excel / Manual)")
+        mode_chain = st.radio("Well Mode", ["Global Well (Excel / Manual)", "Single Mode (Per-App Input)"], key="well_mode_v9")
+        _save(["well_mode_v9"])
         st.markdown("---")
         if mode_chain.startswith("Single"):
             st.info("Single Mode: Each page uses its own inputs. Global Well is ignored.")
@@ -119,56 +144,67 @@ def sidebar_global_well():
         uploaded = st.file_uploader("Upload Excel / CSV", type=["xlsx", "csv"], key="lib_upload_v9")
         df_lib = st.session_state.get("lib_df")
         if uploaded is not None:
-            try:
-                df_new = pd.read_csv(uploaded) if uploaded.name.endswith(".csv") else pd.read_excel(uploaded)
-                df_new.columns = [str(c).strip() for c in df_new.columns]
-                st.session_state["lib_df"] = df_new
-                st.session_state["lib_name"] = uploaded.name
-                df_lib = df_new
-            except Exception as e:
-                st.error(f"Excel Error: {e}")
+            sig = (uploaded.name, uploaded.size)
+            if st.session_state.get("lib_sig") != sig:
+                try:
+                    df_new = pd.read_csv(uploaded) if uploaded.name.endswith(".csv") else pd.read_excel(uploaded)
+                    df_new.columns = [str(c).strip() for c in df_new.columns]
+                    st.session_state["lib_df"] = df_new
+                    st.session_state["lib_name"] = uploaded.name
+                    st.session_state["lib_sig"] = sig
+                    df_lib = df_new
+                except Exception as e:
+                    st.error(f"Excel Error: {e}")
         if df_lib is not None:
             st.success(f"Loaded {len(df_lib)} well(s) - {st.session_state.get('lib_name', '')}")
             if st.button("Clear Library", key="clear_lib_v9"):
-                for k in ["lib_df", "lib_name", "sel_well_excel_v9"]:
+                for k in ["lib_df", "lib_name", "lib_sig", "sel_well_excel_v9"]:
                     st.session_state.pop(k, None)
+                _persist().pop("sel_well_excel_v9", None)
                 st.rerun()
         st.download_button("Download Excel Template", data=get_template_df().to_csv(index=False).encode("utf-8"),
                            file_name="ZPETROL_Well_Template.csv", mime="text/csv", use_container_width=True)
         st.markdown("---")
         st.markdown("**2. Manual Input - Common Well Data**")
         st.caption("Common inputs only. App-specific inputs stay in each page. No hard limits - warnings only.")
-        well_manual = st.text_input("Well Name", value="W-01", key="man_well")
-        field_manual = st.text_input("Field", value="Alif", key="man_field")
+        for k, d in zip(_MANUAL_KEYS,
+                        ["W-01", "Alif", 3200.0, 2500.0, 1200.0, 2100.0, 800.0, 35.0, 20.0,
+                         8000.0, 1500.0, 5.0, 1.25, 1.2, 2000.0, 180.0, 0.75, 2.5, 2.875, 150.0, 8000.0]):
+            _seed(k, d)
+        well_manual = st.text_input("Well Name", key="man_well")
+        field_manual = st.text_input("Field", key="man_field")
         c1, c2 = st.columns(2)
-        Pr_m = c1.number_input("Pr (psi)", value=3200.0, step=50.0, key="man_Pr")
-        Pb_m = c2.number_input("Pb (psi)", value=2500.0, step=50.0, key="man_Pb")
+        Pr_m = c1.number_input("Pr (psi)", step=50.0, key="man_Pr")
+        Pb_m = c2.number_input("Pb (psi)", step=50.0, key="man_Pb")
         c1, c2 = st.columns(2)
-        Qtest_m = c1.number_input("Q_test (bpd)", value=1200.0, step=50.0, key="man_Q")
-        Pwf_m = c2.number_input("Pwf Test (psi)", value=2100.0, step=50.0, key="man_Pwf")
+        Qtest_m = c1.number_input("Q_test (bpd)", step=50.0, key="man_Q")
+        Pwf_m = c2.number_input("Pwf Test (psi)", step=50.0, key="man_Pwf")
         c1, c2 = st.columns(2)
-        GOR_m = c1.number_input("GOR (scf/stb)", value=800.0, step=50.0, key="man_GOR")
-        API_m = c2.number_input("API", value=35.0, step=1.0, key="man_API")
+        GOR_m = c1.number_input("GOR (scf/stb)", step=50.0, key="man_GOR")
+        API_m = c2.number_input("API", step=1.0, key="man_API")
         c1, c2 = st.columns(2)
-        WC_m = c1.number_input("WC (%)", value=20.0, step=5.0, key="man_WC")
-        Depth_m = c2.number_input("Depth TVD (ft)", value=8000.0, step=100.0, key="man_Depth")
+        WC_m = c1.number_input("WC (%)", step=5.0, key="man_WC")
+        Depth_m = c2.number_input("Depth TVD (ft)", step=100.0, key="man_Depth")
         with st.expander("PVT & Reservoir - Advanced"):
             c1, c2 = st.columns(2)
-            kh_m = c1.number_input("kh (md-ft)", value=1500.0, step=100.0, key="man_kh")
-            S_m = c2.number_input("Skin S (Initial)", value=5.0, step=0.5, key="man_S")
+            kh_m = c1.number_input("kh (md-ft)", step=100.0, key="man_kh")
+            S_m = c2.number_input("Skin S (Initial)", step=0.5, key="man_S")
             c1, c2 = st.columns(2)
-            Bo_m = c1.number_input("Bo", value=1.25, step=0.01, key="man_Bo")
-            mu_m = c2.number_input("mu_o (cp)", value=1.2, step=0.1, key="man_mu")
+            Bo_m = c1.number_input("Bo", step=0.01, key="man_Bo")
+            mu_m = c2.number_input("mu_o (cp)", step=0.1, key="man_mu")
             c1, c2 = st.columns(2)
-            re_rw_m = c1.number_input("re/rw", value=2000.0, step=100.0, key="man_re_rw")
-            T_m = c2.number_input("T (F)", value=180.0, step=5.0, key="man_T")
-            gas_grav_m = st.number_input("Gas Gravity", value=0.75, step=0.01, key="man_gas_grav")
-            PI_manual_m = st.number_input("PI Initial (bpd/psi) - Overridden by Z1 Tuning", value=2.5, step=0.1, key="man_PI")
+            re_rw_m = c1.number_input("re/rw", step=100.0, key="man_re_rw")
+            T_m = c2.number_input("T (F)", step=5.0, key="man_T")
+            gas_grav_m = st.number_input("Gas Gravity", step=0.01, key="man_gas_grav")
+            PI_manual_m = st.number_input("PI Initial (bpd/psi) - Overridden by Z1 Tuning", step=0.1, key="man_PI")
             c1, c2 = st.columns(2)
-            Tubing_m = c1.number_input("Tubing ID (in)", value=2.875, step=0.01, key="man_tubing")
-            THP_m = c2.number_input("THP (psi)", value=150.0, step=10.0, key="man_thp")
-            MD_m = st.number_input("MD (ft) - = Depth if vertical", value=8000.0, step=100.0, key="man_md")
-        use_manual = st.checkbox("Use Manual Input", value=False, key="use_manual_v9")
+            Tubing_m = c1.number_input("Tubing ID (in)", step=0.01, key="man_tubing")
+            THP_m = c2.number_input("THP (psi)", step=10.0, key="man_thp")
+            MD_m = st.number_input("MD (ft) - = Depth if vertical", step=100.0, key="man_md")
+        _save(_MANUAL_KEYS)
+        _seed("use_manual_v9", False)
+        use_manual = st.checkbox("Use Manual Input", key="use_manual_v9")
+        _save(["use_manual_v9"])
         st.markdown("---")
         if validate_well_inputs is not None:
             for level, msg in validate_well_inputs(Pr_m, Pb_m, Qtest_m, Pwf_m, GOR_m, API_m, WC_m, Depth_m):
@@ -184,42 +220,47 @@ def sidebar_global_well():
             labels = [f"{str(r[field_col]) if field_col and pd.notna(r[field_col]) else '?'} | {r[well_col]} | row {i + 1}"
                       for i, (_, r) in enumerate(df_lib.iterrows())]
             if st.session_state.get("sel_well_excel_v9") not in labels:
-                st.session_state.pop("sel_well_excel_v9", None)
+                saved = _persist().get("sel_well_excel_v9")
+                if saved in labels:
+                    st.session_state["sel_well_excel_v9"] = saved
+                else:
+                    st.session_state.pop("sel_well_excel_v9", None)
             sel = st.selectbox("Select Well", labels, key="sel_well_excel_v9")
+            _save(["sel_well_excel_v9"])
             row = df_lib.iloc[labels.index(sel)]
             active = str(row[well_col])
             field_val = str(row[field_col]) if field_col and pd.notna(row[field_col]) else "Alif"
             missing = []
-            def get(col_list, default, name):
+            def get(col_list, default, name, positive=False):
                 for col in col_list:
                     if col in df_lib.columns:
                         try:
                             v = float(row[col])
-                            if pd.notna(v):
+                            if pd.notna(v) and not (positive and v <= 0):
                                 return v
                         except Exception:
                             pass
                 missing.append(name)
                 return default
-            depth_v = get(["Depth", "depth", "TVD"], 8000.0, "Depth")
-            GW = {"field": field_val, "Pr": get(["Pr", "pr", "Pres"], 3200.0, "Pr"),
-                  "Pb": get(["Pb", "pb", "Pbp"], 2500.0, "Pb"),
-                  "Q_test": get(["Q_test", "Qtest", "Qo", "Oil_Rate"], 0.0, "Q_test"),
-                  "Pwf": get(["Pwf", "pwf", "Pwf_test"], 2100.0, "Pwf"),
-                  "Pwf_test": get(["Pwf_test", "Pwf", "pwf"], 2100.0, "Pwf_test"),
-                  "GOR": get(["GOR", "gor"], 800.0, "GOR"), "API": get(["API", "api"], 35.0, "API"),
+            depth_v = get(["Depth", "depth", "TVD"], 8000.0, "Depth", positive=True)
+            GW = {"field": field_val, "Pr": get(["Pr", "pr", "Pres"], 3200.0, "Pr", True),
+                  "Pb": get(["Pb", "pb", "Pbp"], 2500.0, "Pb", True),
+                  "Q_test": get(["Q_test", "Qtest", "Qo", "Oil_Rate"], 0.0, "Q_test", True),
+                  "Pwf": get(["Pwf", "pwf", "Pwf_test"], 2100.0, "Pwf", True),
+                  "Pwf_test": get(["Pwf_test", "Pwf", "pwf"], 2100.0, "Pwf_test", True),
+                  "GOR": get(["GOR", "gor"], 800.0, "GOR", True), "API": get(["API", "api"], 35.0, "API", True),
                   "WC": get(["WC", "wc", "WaterCut"], 0.0, "WC"), "Depth": depth_v,
-                  "MD": get(["MD", "md"], depth_v, "MD"), "kh": get(["kh", "KH"], 1500.0, "kh"),
-                  "PI": get(["PI", "pi"], float(PI_manual_m), "PI"),
-                  "PI_manual": get(["PI", "pi"], float(PI_manual_m), "PI"),
-                  "S": get(["S", "Skin", "skin"], 5.0, "Skin"), "Bo": get(["Bo", "bo"], 1.25, "Bo"),
-                  "mu_o": get(["mu_o", "mu"], 1.2, "mu_o"), "re_rw": get(["re_rw", "re/rw"], 2000.0, "re_rw"),
-                  "T_F": get(["T_F", "T", "Temp"], 180.0, "T_F"),
-                  "gas_gravity": get(["gas_gravity", "GasGravity"], 0.75, "gas_gravity"),
-                  "Tubing_ID": get(["Tubing_ID", "Tubing"], 2.875, "Tubing_ID"),
-                  "THP": get(["THP", "thp"], 150.0, "THP")}
+                  "MD": get(["MD", "md"], depth_v, "MD", True), "kh": get(["kh", "KH"], 1500.0, "kh", True),
+                  "PI": get(["PI", "pi"], float(PI_manual_m), "PI", True),
+                  "PI_manual": get(["PI", "pi"], float(PI_manual_m), "PI", True),
+                  "S": get(["S", "Skin", "skin"], 5.0, "Skin"), "Bo": get(["Bo", "bo"], 1.25, "Bo", True),
+                  "mu_o": get(["mu_o", "mu"], 1.2, "mu_o", True), "re_rw": get(["re_rw", "re/rw"], 2000.0, "re_rw", True),
+                  "T_F": get(["T_F", "T", "Temp"], 180.0, "T_F", True),
+                  "gas_gravity": get(["gas_gravity", "GasGravity"], 0.75, "gas_gravity", True),
+                  "Tubing_ID": get(["Tubing_ID", "Tubing"], 2.875, "Tubing_ID", True),
+                  "THP": get(["THP", "thp"], 150.0, "THP", True)}
             if missing:
-                st.warning("Missing in Excel, generic default used: " + ", ".join(sorted(set(missing))))
+                st.warning("Missing or zero in Excel, generic default used: " + ", ".join(sorted(set(missing))))
             mode_chain = "Global-Excel"
         else:
             active = well_manual
