@@ -1,15 +1,12 @@
 import re
 import streamlit as st
 import pandas as pd
-
 DEFAULT_PASSWORD = "zpetrol2026"
-
 def _get_password():
     try:
         return st.secrets.get("APP_PASSWORD", DEFAULT_PASSWORD)
     except Exception:
         return DEFAULT_PASSWORD
-
 def check_password():
     if st.session_state.get("auth", False) or st.session_state.get("password_correct", False):
         st.session_state["auth"] = True
@@ -42,7 +39,7 @@ def check_password():
     pw = st.text_input("Password", type="password", key="login_pw", placeholder="Enter password", label_visibility="collapsed")
     c1, c2 = st.columns([1, 1])
     login = c1.button("Login →", type="primary", use_container_width=True, key="login_btn")
-    c2.markdown('<div style="font-size:12.5px; color:#94A3B8; padding-top:10px; text-align:right;">v9.0.0 • 2026</div>', unsafe_allow_html=True)
+    c2.markdown('<div style="font-size:12.5px; color:#94A3B8; padding-top:10px; text-align:right;">v9.1.0 • 2026</div>', unsafe_allow_html=True)
     st.markdown('<div style="text-align:center; margin-top:16px; font-size:12.5px; color:#94A3B8;">© 2026 Eng. Arzaq Al-Tairy | Ministry of Oil & Minerals<br/>Z1 → Z2 → ZPro → ZESP → WellMind → FieldSense</div>', unsafe_allow_html=True)
     if login:
         if pw == _get_password():
@@ -51,13 +48,9 @@ def check_password():
             st.rerun()
         st.error("Incorrect password. Please try again.")
     return False
-
 def check_password_styled():
     return check_password()
-
 def _norm_well_key(well_key):
-    # هوية البئر الفيزيائي فقط: الحقل + الاسم الأساسي.
-    # لاحقة Cal/Blind/Test مع رقم اختياري هي دور البيانات، تحذف.
     if not well_key:
         return well_key
     k = str(well_key).strip().lower()
@@ -67,7 +60,6 @@ def _norm_well_key(well_key):
     k = re.sub(r"[-_ ](calibration|validation|blind|cal|test)\d*$", "", k)
     k = re.sub(r"[\s_]+", "-", k).strip("-")
     return k
-
 def get_chain_pi(well_key=None):
     pi = st.session_state.get("chain_PI", None)
     if pi is None:
@@ -75,49 +67,73 @@ def get_chain_pi(well_key=None):
     if well_key is not None and _norm_well_key(st.session_state.get("chain_well_key")) != _norm_well_key(well_key):
         return None
     return pi
-
 def set_chain_pi(pi_value, source="Z1", well_key=None):
     if pi_value is not None and pi_value > 0:
         st.session_state["chain_PI"] = float(pi_value)
         st.session_state["chain_PI_source"] = source
         if well_key is not None:
             st.session_state["chain_well_key"] = well_key
-
 def get_chain_value(key, default=None):
     return st.session_state.get(key, default)
-
 def set_chain_value(key, value):
     st.session_state[key] = value
-
 def clear_chain():
     for k in [k for k in list(st.session_state.keys()) if k.startswith("chain_")]:
         del st.session_state[k]
-
 def get_template_df():
     return pd.DataFrame([{"Well": "W-01", "Field": "Alif", "Pr": 3200, "Pb": 2500, "Q_test": 1200,
                           "Pwf_test": 2100, "GOR": 800, "API": 35, "WC": 20, "Depth": 8000, "MD": 8000,
                           "kh": 1500, "Skin": 5.0, "PI": 2.5, "Bo": 1.25, "mu_o": 1.2, "re_rw": 2000,
                           "T_F": 180, "gas_gravity": 0.75, "Tubing_ID": 2.875, "THP": 150}])
-
 def _persist():
     return st.session_state.setdefault("_global_well_persist", {})
-
 def _seed(key, default):
     p = _persist()
     if key not in st.session_state:
         st.session_state[key] = p.get(key, default)
-
 def _save(keys):
     p = _persist()
     for k in keys:
         if k in st.session_state:
             p[k] = st.session_state[k]
-
+_BC_FIELDS = [("THP", "THP / Pwh (psi)", 10.0, 150.0),
+              ("Tubing_ID", "Tubing ID (in)", 0.01, 2.875),
+              ("MD", "MD (ft)", 100.0, None),
+              ("T_F", "T_res (F)", 5.0, 180.0),
+              ("gas_gravity", "Gas Gravity", 0.01, 0.75)]
+def _bc_store():
+    return _persist().setdefault("bc_overrides", {})
+def _apply_boundary_conditions(active, GW):
+    norm = _norm_well_key(f"{GW['field']}|{active}")
+    saved = _bc_store().get(norm, {})
+    st.markdown("**3. Boundary Conditions - This Well**")
+    st.caption("Single source for Z2 / ZPro / ZESP. Saved per well.")
+    out = dict(GW)
+    edited = {}
+    for gw_key, label, step, fallback in _BC_FIELDS:
+        try:
+            base = float(saved.get(gw_key, GW.get(gw_key)))
+        except Exception:
+            base = 0.0
+        if base <= 0:
+            base = float(GW.get("Depth", 8000.0)) if fallback is None else fallback
+        wkey = f"bc_{gw_key}_{norm}"
+        if wkey not in st.session_state:
+            st.session_state[wkey] = base
+        edited[gw_key] = float(st.number_input(label, step=step, key=wkey))
+        out[gw_key] = edited[gw_key]
+    _bc_store()[norm] = edited
+    if st.button("Reset Boundary to Source Values", key=f"bc_reset_{norm}"):
+        _bc_store().pop(norm, None)
+        for gw_key, _, _, _ in _BC_FIELDS:
+            st.session_state.pop(f"bc_{gw_key}_{norm}", None)
+        st.rerun()
+    if out["THP"] <= 0:
+        st.warning("THP = 0 غير واقعي. أدخل THP المقاس.")
+    return out
 _MANUAL_KEYS = ["man_well", "man_field", "man_Pr", "man_Pb", "man_Q", "man_Pwf",
                 "man_GOR", "man_API", "man_WC", "man_Depth", "man_kh", "man_S",
-                "man_Bo", "man_mu", "man_re_rw", "man_T", "man_gas_grav",
-                "man_PI", "man_tubing", "man_thp", "man_md"]
-
+                "man_Bo", "man_mu", "man_re_rw", "man_PI"]
 def sidebar_global_well():
     with st.sidebar:
         st.markdown("### Z-PETROL v9")
@@ -160,11 +176,11 @@ def sidebar_global_well():
         st.download_button("Download Excel Template", data=get_template_df().to_csv(index=False).encode("utf-8"),
                            file_name="ZPETROL_Well_Template.csv", mime="text/csv", use_container_width=True)
         st.markdown("---")
-        st.markdown("**2. Manual Input - Common Well Data**")
-        st.caption("Common inputs only. App-specific inputs stay in each page.")
+        st.markdown("**2. Manual Input - Reservoir & Test**")
+        st.caption("Boundary conditions are in section 3 below, per well.")
         for k, d in zip(_MANUAL_KEYS,
                         ["W-01", "Alif", 3200.0, 2500.0, 1200.0, 2100.0, 800.0, 35.0, 20.0,
-                         8000.0, 1500.0, 5.0, 1.25, 1.2, 2000.0, 180.0, 0.75, 2.5, 2.875, 150.0, 8000.0]):
+                         8000.0, 1500.0, 5.0, 1.25, 1.2, 2000.0, 2.5]):
             _seed(k, d)
         well_manual = st.text_input("Well Name", key="man_well")
         field_manual = st.text_input("Field", key="man_field")
@@ -187,15 +203,8 @@ def sidebar_global_well():
             c1, c2 = st.columns(2)
             Bo_m = c1.number_input("Bo", step=0.01, key="man_Bo")
             mu_m = c2.number_input("mu_o (cp)", step=0.1, key="man_mu")
-            c1, c2 = st.columns(2)
-            re_rw_m = c1.number_input("re/rw", step=100.0, key="man_re_rw")
-            T_m = c2.number_input("T (F)", step=5.0, key="man_T")
-            gas_grav_m = st.number_input("Gas Gravity", step=0.01, key="man_gas_grav")
+            re_rw_m = st.number_input("re/rw", step=100.0, key="man_re_rw")
             PI_manual_m = st.number_input("PI Initial (bpd/psi) - Overridden by Z1 Tuning", step=0.1, key="man_PI")
-            c1, c2 = st.columns(2)
-            Tubing_m = c1.number_input("Tubing ID (in)", step=0.01, key="man_tubing")
-            THP_m = c2.number_input("THP (psi)", step=10.0, key="man_thp")
-            MD_m = st.number_input("MD (ft) - = Depth if vertical", step=100.0, key="man_md")
         _save(_MANUAL_KEYS)
         _seed("use_manual_v9", False)
         use_manual = st.checkbox("Use Manual Input", key="use_manual_v9")
@@ -249,11 +258,14 @@ def sidebar_global_well():
             active = well_manual
             GW = {"field": field_manual, "Pr": float(Pr_m), "Pb": float(Pb_m), "Q_test": float(Qtest_m),
                   "Pwf": float(Pwf_m), "Pwf_test": float(Pwf_m), "GOR": float(GOR_m), "API": float(API_m),
-                  "WC": float(WC_m), "Depth": float(Depth_m), "MD": float(MD_m), "kh": float(kh_m),
+                  "WC": float(WC_m), "Depth": float(Depth_m), "MD": float(Depth_m), "kh": float(kh_m),
                   "PI": float(PI_manual_m), "PI_manual": float(PI_manual_m), "S": float(S_m), "Bo": float(Bo_m),
-                  "mu_o": float(mu_m), "re_rw": float(re_rw_m), "T_F": float(T_m),
-                  "gas_gravity": float(gas_grav_m), "Tubing_ID": float(Tubing_m), "THP": float(THP_m)}
+                  "mu_o": float(mu_m), "re_rw": float(re_rw_m), "T_F": 180.0,
+                  "gas_gravity": 0.75, "Tubing_ID": 2.875, "THP": 150.0}
             mode_chain = "Global-Manual"
+        st.markdown("---")
+        GW = _apply_boundary_conditions(active, GW)
+        st.markdown("---")
         chain_pi = get_chain_pi(well_key=f"{GW['field']}|{active}")
         if chain_pi is not None:
             st.success(f"Chain PI (from {st.session_state.get('chain_PI_source', 'Z1')}): {chain_pi:.3f} bpd/psi")
@@ -264,11 +276,10 @@ def sidebar_global_well():
         else:
             st.caption(f"PI (Manual, no tuning for this well): {GW['PI_manual']:.3f}")
         st.success(f"Active: {active} | {mode_chain}")
-        st.caption(f"Pr {GW['Pr']:.0f} | Q_test {GW['Q_test']:.0f} | Pb {GW['Pb']:.0f}")
+        st.caption(f"Pr {GW['Pr']:.0f} | Q_test {GW['Q_test']:.0f} | Pb {GW['Pb']:.0f} | THP {GW['THP']:.0f}")
         st.session_state["active_well_key"] = f"{GW['field']}|{active}"
         st.session_state["active_GW"] = GW
     return active, GW, mode_chain
-
 def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=None):
     from datetime import datetime
     import html as _html
@@ -291,8 +302,7 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
                 return v
         return None
     _skin_live = _find(["skintuned", "skintunedz1", "skinlive", "skin"])
-    PVT_KEYS = {"bo", "boatpwf", "boatpwftest", "muo", "muoatpwf", "muoatpwftest", "mu", "rs", "rsatpwf",
-                "rsatpwftest", "z", "zatpwf", "zatpwftest", "zfactor", "bg", "boatpwflive", "muoatpwflive"}
+    PVT_KEYS = {"bo", "boatpwf", "boatpwftest", "muo", "muoatpwf", "muoatpwftest", "mu", "rs", "rsatpwf", "rsatpwftest", "z", "zatpwf", "zatpwftest", "zfactor", "bg", "boatpwflive", "muoatpwflive"}
     DIAG_KEYS = {"status", "severity", "diagnosis", "action", "recommendation", "gashandling", "anomaly"}
     pvt_items, result_items, diag_items = [], [], {}
     for k, v in results_dict.items():
@@ -306,23 +316,7 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
     if isinstance(diagnosis, dict):
         for k, v in diagnosis.items():
             diag_items[_norm(k)] = v
-    UNITS = {"bo": "RB/STB", "boatpwf": "RB/STB", "boatpwftest": "RB/STB", "boatpwflive": "RB/STB",
-             "muo": "cp", "muoatpwf": "cp", "muoatpwftest": "cp", "muoatpwflive": "cp", "mu": "cp",
-             "rs": "scf/stb", "rsatpwf": "scf/stb", "rsatpwftest": "scf/stb",
-             "pi": "bpd/psi", "pidarcy": "bpd/psi", "piused": "bpd/psi", "pituned": "bpd/psi",
-             "pifromz1": "bpd/psi", "pimanual": "bpd/psi", "pilivebpdpsi": "bpd/psi",
-             "aof": "STB/D", "aofbpd": "STB/D", "qb": "STB/D", "qmax": "STB/D", "qnodal": "STB/D",
-             "qnodalbpd": "STB/D", "qoperating": "STB/D", "qdesign": "STB/D", "qdesignbpd": "STB/D",
-             "qlivebpd": "STB/D", "qexpectedvogelbpd": "STB/D", "gapbpd": "STB/D", "gaptotest": "STB/D",
-             "actualnowbpd": "STB/D", "expectedvogelbpd": "STB/D", "qvogelatpwftestbpd": "STB/D",
-             "gaptestbpd": "STB/D", "pwfnodal": "psi", "pwfnodalpsi": "psi", "pwfoperating": "psi",
-             "pwf": "psi", "pr": "psi", "pb": "psi", "drawdown": "psi", "pip": "psi", "pippsi": "psi",
-             "pwfdesign": "psi", "pwfdesignpsi": "psi", "pwhthp": "psi", "pwflivepsi": "psi",
-             "psengineerpsi": "psi", "pwfcurrent": "psi", "tdh": "ft", "tdhft": "ft", "tdhactualft": "ft",
-             "tubingid": "in", "tres": "F", "tresf": "F", "efficiency": "%", "wellefficiency": "%",
-             "gappct": "%", "gaptestpct": "%", "topconfidence": "%", "wcnewcalcpct": "%",
-             "breakthroughday": "days", "npv": "USD", "npvusd": "USD", "payout": "months",
-             "amps": "A", "hp": "HP", "eurremainingstb": "STB", "gasflaredmscfd": "Mscf/d", "gfrscfstb": "scf/stb"}
+    UNITS = {"bo": "RB/STB", "boatpwf": "RB/STB", "boatpwftest": "RB/STB", "boatpwflive": "RB/STB", "muo": "cp", "muoatpwf": "cp", "muoatpwftest": "cp", "muoatpwflive": "cp", "mu": "cp", "rs": "scf/stb", "rsatpwf": "scf/stb", "rsatpwftest": "scf/stb", "pi": "bpd/psi", "pidarcy": "bpd/psi", "piused": "bpd/psi", "pituned": "bpd/psi", "pifromz1": "bpd/psi", "pimanual": "bpd/psi", "pilivebpdpsi": "bpd/psi", "aof": "STB/D", "aofbpd": "STB/D", "qb": "STB/D", "qmax": "STB/D", "qnodal": "STB/D", "qnodalbpd": "STB/D", "qoperating": "STB/D", "qdesign": "STB/D", "qdesignbpd": "STB/D", "qlivebpd": "STB/D", "qexpectedvogelbpd": "STB/D", "gapbpd": "STB/D", "gaptotest": "STB/D", "actualnowbpd": "STB/D", "expectedvogelbpd": "STB/D", "qvogelatpwftestbpd": "STB/D", "gaptestbpd": "STB/D", "pwfnodal": "psi", "pwfnodalpsi": "psi", "pwfoperating": "psi", "pwf": "psi", "pr": "psi", "pb": "psi", "drawdown": "psi", "pip": "psi", "pippsi": "psi", "pwfdesign": "psi", "pwfdesignpsi": "psi", "pwhthp": "psi", "pwflivepsi": "psi", "psengineerpsi": "psi", "pwfcurrent": "psi", "tdh": "ft", "tdhft": "ft", "tdhactualft": "ft", "tubingid": "in", "tres": "F", "tresf": "F", "efficiency": "%", "wellefficiency": "%", "gappct": "%", "gaptestpct": "%", "topconfidence": "%", "wcnewcalcpct": "%", "breakthroughday": "days", "npv": "USD", "npvusd": "USD", "payout": "months", "amps": "A", "hp": "HP", "eurremainingstb": "STB", "gasflaredmscfd": "Mscf/d", "gfrscfstb": "scf/stb"}
     def _fmt(v, key=None):
         try:
             f = float(v)
@@ -352,12 +346,7 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
             if "Darcy + Vogel (Composite)" in v and len(v) > 80:
                 return "Darcy + Vogel (Composite)"
         return v
-    input_pairs = [("Reservoir Pressure Pr", f"{_fmt(GW.get('Pr', '-'))} psi", "Bubble Point Pb", f"{_fmt(GW.get('Pb', '-'))} psi"),
-                   ("Bottom Hole Pressure Pwf", f"{_fmt(GW.get('Pwf', '-'))} psi", "Flow Rate Q", f"{_fmt(GW.get('Q_test', '-'))} STB/D"),
-                   ("Permeability-Thickness kh", f"{_fmt(GW.get('kh', '-'))} mD-ft", "Skin Factor S (Initial)", f"{_fmt(GW.get('S', '-'))}"),
-                   ("Drainage Ratio re/rw", f"{_fmt(GW.get('re_rw', '-'))}", "Wellbore Radius rw", "0.30 ft"),
-                   ("API Gravity", f"{_fmt(GW.get('API', '-'))}", "Water Cut", f"{_fmt(GW.get('WC', '-'))} %"),
-                   ("GOR", f"{_fmt(GW.get('GOR', '-'))} scf/stb", "Depth", f"{_fmt(GW.get('Depth', '-'))} ft")]
+    input_pairs = [("Reservoir Pressure Pr", f"{_fmt(GW.get('Pr', '-'))} psi", "Bubble Point Pb", f"{_fmt(GW.get('Pb', '-'))} psi"), ("Bottom Hole Pressure Pwf", f"{_fmt(GW.get('Pwf', '-'))} psi", "Flow Rate Q", f"{_fmt(GW.get('Q_test', '-'))} STB/D"), ("Permeability-Thickness kh", f"{_fmt(GW.get('kh', '-'))} mD-ft", "Skin Factor S (Initial)", f"{_fmt(GW.get('S', '-'))}"), ("Drainage Ratio re/rw", f"{_fmt(GW.get('re_rw', '-'))}", "Wellbore Radius rw", "0.30 ft"), ("API Gravity", f"{_fmt(GW.get('API', '-'))}", "Water Cut", f"{_fmt(GW.get('WC', '-'))} %"), ("GOR", f"{_fmt(GW.get('GOR', '-'))} scf/stb", "Depth", f"{_fmt(GW.get('Depth', '-'))} ft")]
     input_html = "".join(f"<tr><td>{a}</td><td><b>{v}</b></td><td>{b}</td><td><b>{w}</b></td></tr>" for a, v, b, w in input_pairs)
     pvt_html = ""
     if pvt_items:
@@ -459,16 +448,7 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
                         vv, xx = (i / 4.0) * xmax, X((i / 4.0) * xmax)
                         grid += f'<line x1="{xx:.1f}" y1="{T}" x2="{xx:.1f}" y2="{H-B}" stroke="#E2E8F0" /><text x="{xx:.1f}" y="{H-B+14}" font-size="9" fill="#64748B" text-anchor="middle">{vv:,.0f}</text>'
                     title = "ESP - Pump Curve - Head vs Rate" if is_zesp else "FieldSense - Live vs Vogel" if "fieldsense" in pn else "Nodal - IPR vs VLP" if ("z2" in pn or "zpro" in pn) else "Inflow Performance Relationship - IPR"
-                    chart_html = f"""
-                    <div class="sec-title">3. CHART</div>
-                    <div style="text-align:center; font-size:11px; font-weight:700; margin:6px 0 4px 0;">{title}</div>
-                    <div style="font-size:9px; margin-bottom:4px;">{legend}</div>
-                    <svg viewBox="0 0 {W} {H}" style="width:100%; height:auto; background:white;">
-                      <rect x="{L}" y="{T}" width="{W-L-R}" height="{H-T-B}" fill="none" stroke="#0F172A" />
-                      {grid}{polylines}{pb_line}{tdh_line}{test_dot}{op_dot}
-                      <text x="{W/2}" y="{H-4}" text-anchor="middle" font-size="10">Flow Rate Q (STB/Day)</text>
-                      <text x="10" y="{H/2}" text-anchor="middle" font-size="10" transform="rotate(-90 10 {H/2})">{'Head (ft)' if is_zesp else 'Pressure (psi)'}</text>
-                    </svg>"""
+                    chart_html = f'<div class="sec-title">3. CHART</div><div style="text-align:center; font-size:11px; font-weight:700; margin:6px 0 4px 0;">{title}</div><div style="font-size:9px; margin-bottom:4px;">{legend}</div><svg viewBox="0 0 {W} {H}" style="width:100%; height:auto; background:white;"><rect x="{L}" y="{T}" width="{W-L-R}" height="{H-T-B}" fill="none" stroke="#0F172A" />{grid}{polylines}{pb_line}{tdh_line}{test_dot}{op_dot}<text x="{W/2}" y="{H-4}" text-anchor="middle" font-size="10">Flow Rate Q (STB/Day)</text><text x="10" y="{H/2}" text-anchor="middle" font-size="10" transform="rotate(-90 10 {H/2})">{"Head (ft)" if is_zesp else "Pressure (psi)"}</text></svg>'
     except Exception:
         chart_html = ""
     diag_html = ""
@@ -485,12 +465,7 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
             if str(sev) == "-":
                 sev = "NORMAL" if "NORMAL" in str(stt).upper() else "CRITICAL" if "CRITICAL" in str(stt).upper() else "WARNING"
         gas = diag_items.get("gashandling", "")
-        diag_html = f"""
-        <div class="sec-title">4. ANOMALY &amp; GAS HANDLING</div>
-        <table><tr><th>Status</th><td><b>{_html.escape(str(stt))}</b></td><th>Severity</th><td><b>{_html.escape(str(sev))}</b></td></tr>
-        <tr><th>Diagnosis</th><td colspan="3">{_html.escape(str(diag))}</td></tr>
-        <tr><th>Action</th><td colspan="3">{_html.escape(str(act))}</td></tr>
-        {f'<tr><th>Gas Handling</th><td colspan="3">{_html.escape(str(gas))}</td></tr>' if gas else ''}</table>"""
+        diag_html = f'<div class="sec-title">4. ANOMALY &amp; GAS HANDLING</div><table><tr><th>Status</th><td><b>{_html.escape(str(stt))}</b></td><th>Severity</th><td><b>{_html.escape(str(sev))}</b></td></tr><tr><th>Diagnosis</th><td colspan="3">{_html.escape(str(diag))}</td></tr><tr><th>Action</th><td colspan="3">{_html.escape(str(act))}</td></tr>{f"<tr><th>Gas Handling</th><td colspan=3>{_html.escape(str(gas))}</td></tr>" if gas else ""}</table>'
     skin_note = ""
     try:
         if _skin_live is not None and abs(float(_skin_live) - float(GW.get("S", 0))) >= 3:
@@ -498,39 +473,11 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
     except Exception:
         pass
     pn = str(page_name).lower()
-    titles = {"z1": "Z1 - Well Performance v9 - Professional Report", "z2": "Z2 - Advanced IPR v9 - Professional Report",
-              "zpro": "ZPro - Nodal Analysis v9 - Professional Report", "zesp": "ZESP - ESP Design v9 - Professional Report",
-              "wellmind": "WellMind - DCA Forecast v9 - Professional Report",
-              "fieldsense": "FieldSense - Field Monitoring v9 - Professional Report",
-              "zassistant": "ZAssistant - AI Assistant v9 - Professional Report"}
+    titles = {"z1": "Z1 - Well Performance v9 - Professional Report", "z2": "Z2 - Advanced IPR v9 - Professional Report", "zpro": "ZPro - Nodal Analysis v9 - Professional Report", "zesp": "ZESP - ESP Design v9 - Professional Report", "wellmind": "WellMind - DCA Forecast v9 - Professional Report", "fieldsense": "FieldSense - Field Monitoring v9 - Professional Report", "zassistant": "ZAssistant - AI Assistant v9 - Professional Report"}
     report_title = next((v for k, v in titles.items() if pn.startswith(k)), f"{page_name} - Professional Report")
-    results_title = ("2. RESULTS - Nodal - IPR vs VLP" if pn.startswith("z2") else
-                     "2. RESULTS - Nodal Analysis" if pn.startswith("zpro") else
-                     "2. RESULTS - ESP Design" if pn.startswith("zesp") else
-                     "2. RESULTS - WellMind DCA" if pn.startswith("wellmind") else
-                     "2. RESULTS - FieldSense Monitoring" if pn.startswith("fieldsense") else
-                     "2. RESULTS - ZAssistant Summary" if pn.startswith("zassistant") else
-                     "2. RESULTS - Darcy PI + Vogel IPR")
+    results_title = ("2. RESULTS - Nodal - IPR vs VLP" if pn.startswith("z2") else "2. RESULTS - Nodal Analysis" if pn.startswith("zpro") else "2. RESULTS - ESP Design" if pn.startswith("zesp") else "2. RESULTS - WellMind DCA" if pn.startswith("wellmind") else "2. RESULTS - FieldSense Monitoring" if pn.startswith("fieldsense") else "2. RESULTS - ZAssistant Summary" if pn.startswith("zassistant") else "2. RESULTS - Darcy PI + Vogel IPR")
     footer_skin = f"{float(_skin_live):.2f} (Tuned)" if _skin_live is not None else f"{GW.get('S', '-')} (Initial)"
-    html_report = f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{report_title} - {well_name}</title>
-<style>@page {{ size: A4; margin: 12mm; }} * {{ box-sizing: border-box; }} body {{ font-family: Arial, sans-serif; margin:0; background:#E5E7EB; }} .page {{ width: 210mm; min-height: 297mm; margin: 0 auto; background:white; padding: 14mm 12mm 10mm 12mm; }} .top-title {{ text-align:center; font-size:14px; font-weight:800; color:#1E3A8A; }} .top-sub {{ text-align:center; font-size:8.5px; color:#475569; margin:3px 0 8px 0; border-bottom:2.5px solid #1E3A8A; padding-bottom:6px; }} .sec-title {{ background:#1E3A8A; color:white; font-size:11px; font-weight:800; padding:5px 8px; margin:10px 0 0 0; }} table {{ width:100%; border-collapse:collapse; font-size:9.5px; }} td, th {{ border:1px solid #94A3B8; padding:4px 5px; text-align:left; }} th {{ background:#DBEAFE; font-size:9px; }} .foot {{ border-top:1px solid #0F172A; margin-top:10px; padding-top:5px; font-size:8px; color:#475569; text-align:center; }} .foot2 {{ font-size:8px; color:#94A3B8; text-align:center; margin-top:2px; }} @media print {{ body {{ background:white; }} .page {{ width:auto; min-height:auto; padding:0; }} }} @media(max-width:700px) {{ .page {{ width:100%; padding:12px; }} }}</style></head><body><div class="page">
-<div class="top-title">{report_title}</div>
-<div class="top-sub">Generated: {datetime.now().strftime('%Y-%m-%d %H:%M')} &nbsp;|&nbsp; Darcy PI + Vogel IPR &nbsp;|&nbsp; PVT: Vasquez-Beggs &nbsp;|&nbsp; DAK &nbsp;|&nbsp; Well: {well_name} &nbsp;|&nbsp; Field: {GW.get('field', '')}</div>
-<div class="sec-title">1. INPUT DATA</div>
-<table><tr><th>Parameter</th><th>Value</th><th>Parameter</th><th>Value</th></tr>{input_html}</table>
-{pvt_html}
-<div class="sec-title">{results_title}</div>
-<table><tr><th>Calculated Parameter</th><th>Value</th><th>Unit</th></tr>{result_html}</table>
-{chart_html}
-{diag_html}
-{skin_note}
-<div class="foot">Darcy PI &nbsp;|&nbsp; Vogel below Pb &nbsp;|&nbsp; PVT: Vasquez-Beggs &nbsp;|&nbsp; DAK &nbsp;|&nbsp; Skin: {footer_skin} &nbsp;|&nbsp; Tuning: Prosper Style</div>
-<div class="foot2">© 2026 Eng. Arzaq Al-Tairy &nbsp;|&nbsp; Z-PETROL Ecosystem &nbsp;|&nbsp; Ministry of Oil & Minerals - Yemen &nbsp;|&nbsp; Page 1 of 1</div>
-</div></body></html>"""
+    html_report = f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{report_title} - {well_name}</title><style>@page {{ size: A4; margin: 12mm; }} * {{ box-sizing: border-box; }} body {{ font-family: Arial, sans-serif; margin:0; background:#E5E7EB; }} .page {{ width: 210mm; min-height: 297mm; margin: 0 auto; background:white; padding: 14mm 12mm 10mm 12mm; }} .top-title {{ text-align:center; font-size:14px; font-weight:800; color:#1E3A8A; }} .top-sub {{ text-align:center; font-size:8.5px; color:#475569; margin:3px 0 8px 0; border-bottom:2.5px solid #1E3A8A; padding-bottom:6px; }} .sec-title {{ background:#1E3A8A; color:white; font-size:11px; font-weight:800; padding:5px 8px; margin:10px 0 0 0; }} table {{ width:100%; border-collapse:collapse; font-size:9.5px; }} td, th {{ border:1px solid #94A3B8; padding:4px 5px; text-align:left; }} th {{ background:#DBEAFE; font-size:9px; }} .foot {{ border-top:1px solid #0F172A; margin-top:10px; padding-top:5px; font-size:8px; color:#475569; text-align:center; }} .foot2 {{ font-size:8px; color:#94A3B8; text-align:center; margin-top:2px; }} @media print {{ body {{ background:white; }} .page {{ width:auto; min-height:auto; padding:0; }} }} @media(max-width:700px) {{ .page {{ width:100%; padding:12px; }} }}</style></head><body><div class="page"><div class="top-title">{report_title}</div><div class="top-sub">Generated: {datetime.now().strftime('%Y-%m-%d %H:%M')} &nbsp;|&nbsp; Darcy PI + Vogel IPR &nbsp;|&nbsp; PVT: Vasquez-Beggs &nbsp;|&nbsp; DAK &nbsp;|&nbsp; Well: {well_name} &nbsp;|&nbsp; Field: {GW.get('field', '')}</div><div class="sec-title">1. INPUT DATA</div><table><tr><th>Parameter</th><th>Value</th><th>Parameter</th><th>Value</th></tr>{input_html}</table>{pvt_html}<div class="sec-title">{results_title}</div><table><tr><th>Calculated Parameter</th><th>Value</th><th>Unit</th></tr>{result_html}</table>{chart_html}{diag_html}{skin_note}<div class="foot">Darcy PI &nbsp;|&nbsp; Vogel below Pb &nbsp;|&nbsp; PVT: Vasquez-Beggs &nbsp;|&nbsp; DAK &nbsp;|&nbsp; Skin: {footer_skin} &nbsp;|&nbsp; Tuning: Prosper Style</div><div class="foot2">© 2026 Eng. Arzaq Al-Tairy &nbsp;|&nbsp; Z-PETROL Ecosystem &nbsp;|&nbsp; Ministry of Oil & Minerals - Yemen &nbsp;|&nbsp; Page 1 of 1</div></div></body></html>"""
     c1, c2 = st.columns(2)
-    c1.download_button(f"Download {page_name} Report", data=html_report.encode("utf-8"),
-                       file_name=f"{well_name}_{page_name}_Report.html", mime="text/html",
-                       use_container_width=True, key=f"dl_report_{page_name}")
-    c2.download_button(f"Download {page_name} Curve (.csv)", data=pd.DataFrame(df_curve).to_csv(index=False).encode("utf-8"),
-                       file_name=f"{well_name}_{page_name}_Curve.csv", mime="text/csv",
-                       use_container_width=True, key=f"dl_curve_{page_name}")
+    c1.download_button(f"Download {page_name} Report", data=html_report.encode("utf-8"), file_name=f"{well_name}_{page_name}_Report.html", mime="text/html", use_container_width=True, key=f"dl_report_{page_name}")
+    c2.download_button(f"Download {page_name} Curve (.csv)", data=pd.DataFrame(df_curve).to_csv(index=False).encode("utf-8"), file_name=f"{well_name}_{page_name}_Curve.csv", mime="text/csv", use_container_width=True, key=f"dl_curve_{page_name}")
