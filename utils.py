@@ -22,7 +22,7 @@ def check_password():
         [data-testid="stDecoration"] { display: none !important; }
         [data-testid="stStatusWidget"] { display: none !important; }
         [data-testid="collapsedControl"] { display: none !important; }
-        .main .block-container { padding-top: 12px !important; padding-bottom: 12px !important; max-width: 520px !important; }
+        .main .block-container { padding-top: 12px !important; max-width: 520px !important; }
         .stTextInput input { border-radius: 10px !important; border: 1.5px solid #CBD5E1 !important; padding: 12px 14px !important; font-size: 16px !important; }
         .stButton button { border-radius: 10px !important; font-weight: 700 !important; font-size: 16px !important; padding: 12px !important; }
     </style>
@@ -30,12 +30,12 @@ def check_password():
       <div style="font-size:12px; letter-spacing:2.5px; opacity:0.75; font-weight:700;">MINISTRY OF OIL & MINERALS • YEMEN</div>
       <div style="font-size:52px; margin: 10px 0 0 0;">🛢️</div>
       <h1 style="margin:4px 0 0 0; font-size:34px;">Z-PETROL <span style="color:#FBBF24;">v9</span></h1>
-      <p style="margin:8px 0 0 0; opacity:0.88; font-size:14.5px;">Nodal • IPR • ESP • DCA • Monitoring</p>
+      <p style="margin:8px 0 0 0; opacity:0.88;">Nodal • IPR • ESP • DCA • Monitoring</p>
       <div style="margin-top:14px; display:inline-block; background:rgba(255,255,255,0.14); padding:5px 12px; border-radius:20px; font-size:12.5px;">● Secure Access • Eng. Arzaq Al-Tairy</div>
     </div>
-    <div style="background:white; border:1.5px solid #E2E8F0; border-top:none; border-radius:0 0 16px 16px; padding:20px 20px 16px 20px;">
+    <div style="background:white; border:1.5px solid #E2E8F0; border-top:none; border-radius:0 0 16px 16px; padding:20px;">
       <div style="font-size:16px; font-weight:700; color:#0F172A;">Welcome back</div>
-      <div style="font-size:13.5px; color:#64748B; margin-bottom:14px;">Enter your password to continue to your wells.</div>
+      <div style="font-size:13.5px; color:#64748B;">Enter your password to continue to your wells.</div>
     </div>
     """, unsafe_allow_html=True)
     pw = st.text_input("Password", type="password", key="login_pw", placeholder="Enter password", label_visibility="collapsed")
@@ -101,17 +101,27 @@ def sidebar_global_well():
                   "GOR": 800.0, "API": 35.0, "WC": 20.0, "Depth": 8000.0, "MD": 8000.0, "kh": 1500.0, "PI": 2.5,
                   "PI_manual": 2.5, "S": 5.0, "Bo": 1.25, "mu_o": 1.2, "re_rw": 2000.0, "T_F": 180.0,
                   "gas_gravity": 0.75, "Tubing_ID": 2.875, "THP": 150.0}
+            st.session_state["active_well_key"] = "Alif|W-01 (Single)"
+            st.session_state["active_GW"] = GW
             return "W-01 (Single)", GW, "Single"
         st.markdown("**1. Upload Well Library (Optional)**")
         uploaded = st.file_uploader("Upload Excel / CSV", type=["xlsx", "csv"], key="lib_upload")
-        df_lib = None
+        df_lib = st.session_state.get("lib_df")
         if uploaded is not None:
             try:
-                df_lib = pd.read_csv(uploaded) if uploaded.name.endswith(".csv") else pd.read_excel(uploaded)
-                df_lib.columns = [str(c).strip() for c in df_lib.columns]
-                st.success(f"Loaded {len(df_lib)} well(s)")
+                df_new = pd.read_csv(uploaded) if uploaded.name.endswith(".csv") else pd.read_excel(uploaded)
+                df_new.columns = [str(c).strip() for c in df_new.columns]
+                st.session_state["lib_df"] = df_new
+                st.session_state["lib_name"] = uploaded.name
+                df_lib = df_new
             except Exception as e:
                 st.error(f"Excel Error: {e}")
+        if df_lib is not None:
+            st.success(f"Loaded {len(df_lib)} well(s) - {st.session_state.get('lib_name', '')}")
+            if st.button("Clear Library", key="clear_lib"):
+                for k in ["lib_df", "lib_name", "sel_well_excel"]:
+                    st.session_state.pop(k, None)
+                st.rerun()
         st.download_button("Download Excel Template", data=get_template_df().to_csv(index=False).encode("utf-8"),
                            file_name="ZPETROL_Well_Template.csv", mime="text/csv", use_container_width=True)
         st.markdown("---")
@@ -147,7 +157,7 @@ def sidebar_global_well():
             Tubing_m = c1.number_input("Tubing ID (in)", value=2.875, step=0.01, key="man_tubing")
             THP_m = c2.number_input("THP (psi)", value=150.0, step=10.0, key="man_thp")
             MD_m = st.number_input("MD (ft) - = Depth if vertical", value=8000.0, step=100.0, key="man_md")
-        use_manual = st.checkbox("Use Manual Input", value=True, key="use_manual")
+        use_manual = st.checkbox("Use Manual Input", value=False, key="use_manual")
         st.markdown("---")
         if validate_well_inputs is not None:
             for level, msg in validate_well_inputs(Pr_m, Pb_m, Qtest_m, Pwf_m, GOR_m, API_m, WC_m, Depth_m):
@@ -162,6 +172,8 @@ def sidebar_global_well():
             field_col = next((c for c in df_lib.columns if c.lower() == "field"), None)
             labels = [f"{str(r[field_col]) if field_col and pd.notna(r[field_col]) else '?'} | {r[well_col]} | row {i + 1}"
                       for i, (_, r) in enumerate(df_lib.iterrows())]
+            if st.session_state.get("sel_well_excel") not in labels:
+                st.session_state.pop("sel_well_excel", None)
             sel = st.selectbox("Select Well", labels, key="sel_well_excel")
             row = df_lib.iloc[labels.index(sel)]
             active = str(row[well_col])
@@ -218,6 +230,8 @@ def sidebar_global_well():
             st.caption(f"PI (Manual, no tuning for this well): {GW['PI_manual']:.3f}")
         st.success(f"Active: {active} | {mode_chain}")
         st.caption(f"Pr {GW['Pr']:.0f} | Q_test {GW['Q_test']:.0f} | Pb {GW['Pb']:.0f}")
+        st.session_state["active_well_key"] = f"{GW['field']}|{active}"
+        st.session_state["active_GW"] = GW
     return active, GW, mode_chain
 
 def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=None):
@@ -273,8 +287,7 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
              "tubingid": "in", "tres": "F", "tresf": "F", "efficiency": "%", "wellefficiency": "%",
              "gappct": "%", "gaptestpct": "%", "topconfidence": "%", "wcnewcalcpct": "%",
              "breakthroughday": "days", "npv": "USD", "npvusd": "USD", "payout": "months",
-             "amps": "A", "hp": "HP", "eurremainingstb": "STB", "gasflaredmscfd": "Mscf/d",
-             "gfrscfstb": "scf/stb"}
+             "amps": "A", "hp": "HP", "eurremainingstb": "STB", "gasflaredmscfd": "Mscf/d", "gfrscfstb": "scf/stb"}
     def _fmt(v, key=None):
         try:
             f = float(v)
@@ -325,8 +338,7 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
     for k, v in result_items:
         v = _value(v)
         try:
-            disp = _fmt(v, k)
-            unit = UNITS.get(_norm(k), "-")
+            disp, unit = _fmt(v, k), UNITS.get(_norm(k), "-")
         except Exception:
             disp, unit = _html.escape(str(v)), "-"
         result_html += f"<tr><td>{_html.escape(_label(k))}</td><td><b>{disp}</b></td><td>{unit}</td></tr>"
@@ -383,34 +395,19 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
                         pts = " ".join(f"{X(x):.1f},{Y(y):.1f}" for x, y in zip(xs, ys))
                         dash = 'stroke-dasharray="6,4"' if "VLP" in name else ""
                         polylines += f'<polyline points="{pts}" fill="none" stroke="{col}" stroke-width="2.5" {dash} />'
-                        if is_zesp and i == 0:
-                            lbl = "Pump Curve (Approx)"
-                        elif "fieldsense" in pn and i == 0:
-                            lbl = "Expected Vogel"
-                        elif ("z2" in pn or "zpro" in pn) and i == 0 and "VLP" not in name:
-                            lbl = "IPR (Vogel)"
-                        elif i == 0 and "VLP" not in name:
-                            lbl = "IPR Curve - Darcy + Vogel"
-                        else:
-                            lbl = name
+                        lbl = "Pump Curve (Approx)" if is_zesp and i == 0 else "Expected Vogel" if "fieldsense" in pn and i == 0 else "IPR (Vogel)" if ("z2" in pn or "zpro" in pn) and i == 0 and "VLP" not in name else "IPR Curve - Darcy + Vogel" if i == 0 and "VLP" not in name else name
                         legend += f'<span style="margin-right:10px; font-size:9px;"><span style="display:inline-block; width:14px; height:2px; background:{col}; vertical-align:middle;"></span> {_html.escape(lbl)}</span>'
                     pb_line = ""
                     if not is_zesp:
                         try:
                             pb = float(GW.get("Pb", 0))
                             if 0 < pb < ymax:
-                                ly = Y(pb) - 4
-                                if op and abs(Y(pb) - Y(op[1])) < 16:
-                                    ly = Y(pb) + 14
-                                if pt and abs(Y(pb) - Y(pt)) < 16:
-                                    ly = Y(pb) + 14
+                                ly = Y(pb) + 14 if (op and abs(Y(pb) - Y(op[1])) < 16) or (pt and abs(Y(pb) - Y(pt)) < 16) else Y(pb) - 4
                                 ly = min(max(ly, T + 8), H - B - 4)
                                 pb_line = f'<line x1="{L}" y1="{Y(pb):.1f}" x2="{W-R}" y2="{Y(pb):.1f}" stroke="#16A34A" stroke-dasharray="5,4" /><text x="{W-R-2}" y="{ly:.1f}" font-size="9" fill="#16A34A" text-anchor="end">Pb = {pb:,.0f} psi</text>'
                         except Exception:
                             pass
-                    tdh_line = ""
-                    if is_zesp and op:
-                        tdh_line = f'<line x1="{L}" y1="{Y(op[1]):.1f}" x2="{W-R}" y2="{Y(op[1]):.1f}" stroke="#D97706" stroke-dasharray="5,4" /><text x="{W-R-2}" y="{min(max(Y(op[1])-4, T+8), H-B-4):.1f}" font-size="9" fill="#D97706" text-anchor="end">TDH = {op[1]:,.0f} ft</text>'
+                    tdh_line = f'<line x1="{L}" y1="{Y(op[1]):.1f}" x2="{W-R}" y2="{Y(op[1]):.1f}" stroke="#D97706" stroke-dasharray="5,4" /><text x="{W-R-2}" y="{min(max(Y(op[1])-4, T+8), H-B-4):.1f}" font-size="9" fill="#D97706" text-anchor="end">TDH = {op[1]:,.0f} ft</text>' if is_zesp and op else ""
                     test_dot = ""
                     if qt:
                         ly = min(max(Y(pt) + 14, T + 8), H - B - 4)
