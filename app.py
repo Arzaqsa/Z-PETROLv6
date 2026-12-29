@@ -1,80 +1,54 @@
-# app.py - Z-PETROL v8.0 FINAL - LOCKED | Main Hub
-# CLEAN: No reports.py, No calculation here. Hub = Display only.
-# PI Rule: Chain PI (from Z1) overrides GW PI. Hub never reads GW PI directly.
 import streamlit as st
 import sys, os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-
-st.set_page_config(
-    page_title="Z-PETROL v8 | Well Performance System",
-    layout="wide",
-    page_icon="🛢️",
-    initial_sidebar_state="expanded"
-)
-
-from utils import check_password, sidebar_global_well
+st.set_page_config(page_title="Z-PETROL v9 | Well Performance System", layout="wide",
+                   page_icon="🛢️", initial_sidebar_state="expanded")
+from utils import check_password, sidebar_global_well, get_chain_pi
 if not check_password():
     st.stop()
-
 st.markdown("""
 <style>
     #MainMenu {visibility: hidden;}
     footer {visibility: hidden;}
     .block-container {padding-top: 1rem; padding-bottom: 1rem;}
-    .hero {
-        background: linear-gradient(135deg, #0F172A 0%, #1E3A8A 55%, #2563EB 100%);
+    .hero {background: linear-gradient(135deg, #0F172A 0%, #1E3A8A 55%, #2563EB 100%);
         padding: 32px 36px; border-radius: 16px; color: white;
-        box-shadow: 0 10px 30px rgba(15,23,42,0.25);
-        margin-bottom: 20px;
-    }
-    .hero h1 {margin:0; font-size: 38px; letter-spacing: 0.5px;}
+        box-shadow: 0 10px 30px rgba(15,23,42,0.25); margin-bottom: 20px;}
+    .hero h1 {margin:0; font-size: 38px;}
     .hero p {margin: 8px 0 0 0; opacity: 0.92; font-size: 15px;}
-    .hero-badge {
-        display: inline-block; background: rgba(255,255,255,0.18);
+    .hero-badge {display: inline-block; background: rgba(255,255,255,0.18);
         padding: 5px 12px; border-radius: 999px; font-size: 12px; font-weight: 700;
-        margin-top: 12px; margin-right: 6px;
-    }
-    .kpi-card {
-        background: white; border: 1px solid #E2E8F0; border-radius: 14px;
-        padding: 16px 18px; box-shadow: 0 2px 10px rgba(0,0,0,0.04);
-    }
+        margin-top: 12px; margin-right: 6px;}
+    .kpi-card {background: white; border: 1px solid #E2E8F0; border-radius: 14px;
+        padding: 16px 18px; box-shadow: 0 2px 10px rgba(0,0,0,0.04);}
     .kpi-label {font-size: 12px; color: #64748B; font-weight: 700; text-transform: uppercase; letter-spacing: 0.6px;}
     .kpi-value {font-size: 26px; font-weight: 800; color: #0F172A; margin: 4px 0 0 0;}
     .kpi-sub {font-size: 12px; color: #94A3B8; margin-top: 2px;}
-    .app-card {
-        background: white; border: 1px solid #E2E8F0; border-radius: 14px;
-        padding: 18px; height: 100%;
-    }
+    .app-card {background: white; border: 1px solid #E2E8F0; border-radius: 14px; padding: 18px; height: 100%;}
     .app-card h3 {margin: 0 0 6px 0; font-size: 17px; color: #0F172A;}
     .app-card p {margin: 0; font-size: 13px; color: #64748B; line-height: 1.6;}
-    .app-tag {
-        display: inline-block; font-size: 11px; font-weight: 700;
-        padding: 3px 9px; border-radius: 999px; margin-bottom: 10px;
-    }
+    .app-tag {display: inline-block; font-size: 11px; font-weight: 700;
+        padding: 3px 9px; border-radius: 999px; margin-bottom: 10px;}
     .tag-blue {background: #DBEAFE; color: #1E40AF;}
     .tag-green {background: #DCFCE7; color: #166534;}
     .tag-orange {background: #FFEDD5; color: #9A3412;}
     .tag-purple {background: #EDE9FE; color: #5B21B6;}
     .tag-red {background: #FEE2E2; color: #991B1B;}
     .tag-teal {background: #CCFBF1; color: #0F766E;}
-    .footer {
-        margin-top: 28px; padding: 18px 20px; border-radius: 12px;
+    .footer {margin-top: 28px; padding: 18px 20px; border-radius: 12px;
         background: #F8FAFC; border: 1px solid #E2E8F0;
         display: flex; justify-content: space-between; flex-wrap: wrap; gap: 10px;
-        font-size: 13px; color: #475569;
-    }
+        font-size: 13px; color: #475569;}
     .footer b {color: #0F172A;}
     .footer a {color: #2563EB; font-weight: 700; text-decoration: none;}
 </style>
 """, unsafe_allow_html=True)
-
 active, GW, mode_chain = sidebar_global_well()
-
 st.markdown(f"""
 <div class="hero">
   <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:12px;">
     <div>
-      <h1>🛢️ Z-PETROL <span style="font-weight:300; opacity:0.9;">v8</span></h1>
+      <h1>🛢️ Z-PETROL <span style="font-weight:300; opacity:0.9;">v9</span></h1>
       <p>Integrated Well Performance System &nbsp;|&nbsp; IPR &nbsp;•&nbsp; Nodal &nbsp;•&nbsp; ESP &nbsp;•&nbsp; DCA &nbsp;•&nbsp; Economics</p>
       <p style="font-size:13px; opacity:0.8;">Darcy + Vogel &nbsp;|&nbsp; Skin Tuning &nbsp;|&nbsp; Chain: Z1 → Z2 → ZPro → ZESP → WellMind → FieldSense</p>
     </div>
@@ -85,30 +59,20 @@ st.markdown(f"""
   </div>
 </div>
 """, unsafe_allow_html=True)
-
-_chain_pi = st.session_state.get("chain_PI", None)
+well_key = f"{GW.get('field', '')}|{active}"
+_chain_pi = get_chain_pi(well_key=well_key)
 if _chain_pi is not None:
-    try:
-        pi_val = float(_chain_pi)
-        pi_source = "Tuned (Z1)"
-    except Exception:
-        pi_val = GW.get('PI', '-')
-        pi_source = "Manual"
+    pi_val, pi_source = float(_chain_pi), "Tuned (Z1)"
 else:
-    pi_val = GW.get('PI', '-')
-    pi_source = "Manual"
-
-# v8.0: PI 3 decimals everywhere - Hub = Z1 = Report
+    pi_val, pi_source = GW.get("PI_manual", GW.get("PI", "-")), "Manual"
 try:
     pi_display = f"{float(pi_val):.3f}"
 except Exception:
     pi_display = str(pi_val)
-
-q_test = GW.get('Q_test', '-')
-pr_val = GW.get('Pr', '-')
-pwf_val = GW.get('Pwf', '-')
-wc_val = GW.get('WC', '-')
-
+q_test = GW.get("Q_test", "-")
+pr_val = GW.get("Pr", "-")
+pwf_val = GW.get("Pwf", "-")
+wc_val = GW.get("WC", "-")
 c1, c2, c3, c4, c5 = st.columns(5)
 with c1:
     st.markdown(f'<div class="kpi-card"><div class="kpi-label">Well</div><div class="kpi-value">{active}</div><div class="kpi-sub">Active Well</div></div>', unsafe_allow_html=True)
@@ -120,23 +84,19 @@ with c4:
     st.markdown(f'<div class="kpi-card"><div class="kpi-label">Pr / Pwf</div><div class="kpi-value">{pr_val} / {pwf_val}</div><div class="kpi-sub">psi</div></div>', unsafe_allow_html=True)
 with c5:
     st.markdown(f'<div class="kpi-card"><div class="kpi-label">Water Cut</div><div class="kpi-value">{wc_val} %</div><div class="kpi-sub">WC</div></div>', unsafe_allow_html=True)
-
-if str(pi_val) in ['-', 'None', ''] or str(q_test) in ['-', 'None', '']:
+if str(pi_val) in ["-", "None", ""] or str(q_test) in ["-", "None", ""]:
     st.warning("Well data is incomplete. Upload Excel file or select a well from the sidebar, or use Single Mode in each app.")
 else:
     st.success(f"Connected: Well = {active} | Mode = {mode_chain} | PI = {pi_display} ({pi_source}) | Q_test = {q_test}")
-
 st.markdown("### Choose Module")
 st.caption("Each app uses Common Well Inputs + its own App-Specific Inputs. Select from the left sidebar or the cards below.")
-
 r1c1, r1c2, r1c3 = st.columns(3)
 with r1c1:
     st.markdown('<div class="app-card"><span class="app-tag tag-blue">01 • PERFORMANCE</span><h3>Z1 - Well Performance</h3><p>IPR Curve - Darcy above Pb / Vogel below Pb + Skin Tuning. Starting point for every well.</p></div>', unsafe_allow_html=True)
 with r1c2:
-    st.markdown('<div class="app-card"><span class="app-tag tag-purple">02 • ADVANCED IPR</span><h3>Z2 - Advanced IPR</h3><p>Advanced Vogel + Model Comparison + Pb and Skin Sensitivity on IPR Curve.</p></div>', unsafe_allow_html=True)
+    st.markdown('<div class="app-card"><span class="app-tag tag-purple">02 • ADVANCED IPR</span><h3>Z2 - Advanced IPR</h3><p>Advanced Vogel + Beggs-Brill VLP + Nodal Operating Point.</p></div>', unsafe_allow_html=True)
 with r1c3:
     st.markdown('<div class="app-card"><span class="app-tag tag-orange">03 • NODAL</span><h3>ZPro - Nodal Analysis</h3><p>IPR vs VLP Intersection - Operating Point + Sensitivity Analysis.</p></div>', unsafe_allow_html=True)
-
 r2c1, r2c2, r2c3 = st.columns(3)
 with r2c1:
     st.markdown('<div class="app-card"><span class="app-tag tag-teal">04 • ARTIFICIAL LIFT</span><h3>ZESP - ESP Design</h3><p>ESP Design: TDH / Stages / Amps / Motor - If the well needs artificial lift.</p></div>', unsafe_allow_html=True)
@@ -144,21 +104,14 @@ with r2c2:
     st.markdown('<div class="app-card"><span class="app-tag tag-green">05 • FORECAST</span><h3>WellMind - DCA</h3><p>Production Forecast - Arps + Chan + Breakthrough - Upload historical production file.</p></div>', unsafe_allow_html=True)
 with r2c3:
     st.markdown('<div class="app-card"><span class="app-tag tag-red">06 • ECONOMICS</span><h3>FieldSense - Workover</h3><p>Live vs Vogel - Workover Economic Evaluation - Is it worth it or not?</p></div>', unsafe_allow_html=True)
-
 st.markdown("---")
 st.markdown("### Assistant")
 st.info("07 Assistant - Ask about your well. The Assistant reads results from all apps and gives one integrated recommendation.")
-
 st.markdown("""
 <div class="footer">
-  <div>
-    <b>Z-PETROL v8</b> &nbsp;|&nbsp; By <b>Eng. Arzaq Al-Tairy</b><br>
-    Ministry of Oil & Minerals - Yemen
-  </div>
-  <div style="text-align:right;">
-    Contact: <a href="mailto:arzaq.altairy@gmail.com">arzaq.altairy@gmail.com</a><br>
-    <span style="color:#94A3B8;">© 2026 Eng. Arzaq Al-Tairy - All Rights Reserved</span>
-  </div>
+  <div><b>Z-PETROL v9</b> &nbsp;|&nbsp; By <b>Eng. Arzaq Al-Tairy</b><br>Ministry of Oil & Minerals - Yemen</div>
+  <div style="text-align:right;">Contact: <a href="mailto:arzaq.altairy@gmail.com">arzaq.altairy@gmail.com</a><br>
+  <span style="color:#94A3B8;">© 2026 Eng. Arzaq Al-Tairy - All Rights Reserved</span></div>
 </div>
 """, unsafe_allow_html=True)
-st.caption("Core: core_physics.py | Utils: utils.py | Pages: pages/ | v8 - Unified UI")
+st.caption("Core: core_physics.py | Utils: utils.py | Pages: pages/ | v9 - Unified UI")
