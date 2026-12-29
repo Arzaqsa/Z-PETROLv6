@@ -1,3 +1,4 @@
+import re
 import streamlit as st
 import pandas as pd
 
@@ -55,17 +56,16 @@ def check_password_styled():
     return check_password()
 
 def _norm_well_key(well_key):
+    # هوية البئر الفيزيائي فقط: الحقل + الاسم الأساسي.
+    # لاحقة Cal/Blind/Test مع رقم اختياري هي دور البيانات، تحذف.
     if not well_key:
         return well_key
     k = str(well_key).strip().lower()
     if "|" in k:
         field, well = k.split("|", 1)
         return field.strip() + "|" + _norm_well_key(well)
-    for suf in ["-cal", "_cal", " cal", "-blind", "_blind", " blind",
-                "-test", "_test", " test", "-calibration", "-validation"]:
-        if k.endswith(suf):
-            k = k[: -len(suf)].strip()
-            break
+    k = re.sub(r"[-_ ](calibration|validation|blind|cal|test)\d*$", "", k)
+    k = re.sub(r"[\s_]+", "-", k).strip("-")
     return k
 
 def get_chain_pi(well_key=None):
