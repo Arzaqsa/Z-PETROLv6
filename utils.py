@@ -54,11 +54,22 @@ def check_password():
 def check_password_styled():
     return check_password()
 
+def _norm_well_key(well_key):
+    if not well_key:
+        return well_key
+    k = str(well_key).strip().lower()
+    for suf in ["-cal", "_cal", " cal", "-blind", "_blind", " blind",
+                "-test", "_test", " test", "-calibration", "-validation"]:
+        if k.endswith(suf):
+            k = k[: -len(suf)].strip()
+            break
+    return k
+
 def get_chain_pi(well_key=None):
     pi = st.session_state.get("chain_PI", None)
     if pi is None:
         return None
-    if well_key is not None and st.session_state.get("chain_well_key") != well_key:
+    if well_key is not None and _norm_well_key(st.session_state.get("chain_well_key")) != _norm_well_key(well_key):
         return None
     return pi
 
@@ -93,7 +104,7 @@ def sidebar_global_well():
     with st.sidebar:
         st.markdown("### Z-PETROL v9")
         st.caption("Global Well Library")
-        mode_chain = st.radio("Well Mode", ["Global Well (Excel / Manual)", "Single Mode (Per-App Input)"], index=0, key="well_mode")
+        mode_chain = st.radio("Well Mode", ["Global Well (Excel / Manual)", "Single Mode (Per-App Input)"], index=0, key="well_mode_v9")
         st.markdown("---")
         if mode_chain.startswith("Single"):
             st.info("Single Mode: Each page uses its own inputs. Global Well is ignored.")
@@ -105,7 +116,7 @@ def sidebar_global_well():
             st.session_state["active_GW"] = GW
             return "W-01 (Single)", GW, "Single"
         st.markdown("**1. Upload Well Library (Optional)**")
-        uploaded = st.file_uploader("Upload Excel / CSV", type=["xlsx", "csv"], key="lib_upload")
+        uploaded = st.file_uploader("Upload Excel / CSV", type=["xlsx", "csv"], key="lib_upload_v9")
         df_lib = st.session_state.get("lib_df")
         if uploaded is not None:
             try:
@@ -118,8 +129,8 @@ def sidebar_global_well():
                 st.error(f"Excel Error: {e}")
         if df_lib is not None:
             st.success(f"Loaded {len(df_lib)} well(s) - {st.session_state.get('lib_name', '')}")
-            if st.button("Clear Library", key="clear_lib"):
-                for k in ["lib_df", "lib_name", "sel_well_excel"]:
+            if st.button("Clear Library", key="clear_lib_v9"):
+                for k in ["lib_df", "lib_name", "sel_well_excel_v9"]:
                     st.session_state.pop(k, None)
                 st.rerun()
         st.download_button("Download Excel Template", data=get_template_df().to_csv(index=False).encode("utf-8"),
@@ -157,7 +168,7 @@ def sidebar_global_well():
             Tubing_m = c1.number_input("Tubing ID (in)", value=2.875, step=0.01, key="man_tubing")
             THP_m = c2.number_input("THP (psi)", value=150.0, step=10.0, key="man_thp")
             MD_m = st.number_input("MD (ft) - = Depth if vertical", value=8000.0, step=100.0, key="man_md")
-        use_manual = st.checkbox("Use Manual Input", value=False, key="use_manual")
+        use_manual = st.checkbox("Use Manual Input", value=False, key="use_manual_v9")
         st.markdown("---")
         if validate_well_inputs is not None:
             for level, msg in validate_well_inputs(Pr_m, Pb_m, Qtest_m, Pwf_m, GOR_m, API_m, WC_m, Depth_m):
@@ -172,9 +183,9 @@ def sidebar_global_well():
             field_col = next((c for c in df_lib.columns if c.lower() == "field"), None)
             labels = [f"{str(r[field_col]) if field_col and pd.notna(r[field_col]) else '?'} | {r[well_col]} | row {i + 1}"
                       for i, (_, r) in enumerate(df_lib.iterrows())]
-            if st.session_state.get("sel_well_excel") not in labels:
-                st.session_state.pop("sel_well_excel", None)
-            sel = st.selectbox("Select Well", labels, key="sel_well_excel")
+            if st.session_state.get("sel_well_excel_v9") not in labels:
+                st.session_state.pop("sel_well_excel_v9", None)
+            sel = st.selectbox("Select Well", labels, key="sel_well_excel_v9")
             row = df_lib.iloc[labels.index(sel)]
             active = str(row[well_col])
             field_val = str(row[field_col]) if field_col and pd.notna(row[field_col]) else "Alif"
@@ -222,7 +233,7 @@ def sidebar_global_well():
         chain_pi = get_chain_pi(well_key=f"{GW['field']}|{active}")
         if chain_pi is not None:
             st.success(f"Chain PI (from {st.session_state.get('chain_PI_source', 'Z1')}): {chain_pi:.3f} bpd/psi")
-            st.caption("Z1 Tuning for THIS well overrides Manual PI for Z2 / ZPro / ZESP.")
+            st.caption("Z1 Tuning for THIS well overrides Manual PI in all pages.")
             if st.button("Clear Chain PI - Use Manual", key="clear_chain_btn"):
                 clear_chain()
                 st.rerun()
