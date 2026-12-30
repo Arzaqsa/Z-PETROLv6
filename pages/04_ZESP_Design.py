@@ -91,6 +91,17 @@ for level, msg in errs:
 if has_error:
     st.stop()
 
+_esp_sig = (active, THP_GW, Tubing_ID_GW, round(Q_default), Depth)
+if st.session_state.get("esp_sig") != _esp_sig:
+    st.session_state["esp_sig"] = _esp_sig
+    st.session_state["esp_Q"] = float(Q_default)
+    st.session_state["esp_pwh"] = float(THP_GW)
+    st.session_state["esp_tub"] = float(Tubing_ID_GW)
+    st.session_state["esp_pdepth"] = float(Depth * 0.9)
+    st.session_state["esp_Tres"] = float(GW.get("T_F", 180.0))
+    st.session_state["esp_gg"] = float(GW.get("gas_gravity", 0.75))
+    st.session_state["esp_qbep"] = float(Q_default * 1.15)
+
 with st.sidebar:
     st.header("ESP Design Inputs")
     T_res = st.number_input("T_res (F)", value=float(GW.get("T_F", 180.0)), step=5.0, key="esp_Tres", help="From Global Well T_F, same as Z1/Z2/ZPro.")
@@ -156,7 +167,8 @@ head_per_stage = head_at_BEP * _pump_factor(x)
 n_stages = int(np.ceil(TDH / max(head_per_stage, 1))) if head_per_stage > 0 else 0
 TDH_actual = n_stages * head_per_stage
 
-HHP = Q_design * TDH * SG_mix / 3960.0 if Q_design > 0 else 0.0
+Q_gpm = Q_design * 42.0 / 1440.0
+HHP = Q_gpm * TDH * SG_mix / 3960.0 if Q_design > 0 else 0.0
 BHP_shaft = HHP / max(pump_eff, 0.1) if pump_eff > 0 else 0.0
 kW_elec = BHP_shaft * 0.746 / max(motor_eff, 0.1)
 amps = (kW_elec * 1000) / (np.sqrt(3) * motor_volt * motor_pf) if motor_volt > 0 and motor_pf > 0 else 0.0
