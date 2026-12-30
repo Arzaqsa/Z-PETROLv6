@@ -87,6 +87,8 @@ st.markdown(f"""
 </div>
 """, unsafe_allow_html=True)
 for level, msg in errs:
+    if well_type == "GAS" and "Vogel" in msg:
+        continue
     if level == "ERROR":
         st.error(msg)
     elif level == "WARNING":
@@ -169,6 +171,8 @@ else:
 
 if well_type != "GAS" and not (-5 <= S_tuned <= 50):
     st.warning("WARN: SKIN OUT OF RANGE")
+elif well_type != "GAS" and S_tuned < -2:
+    st.warning("WARN: NEGATIVE SKIN - CHECK kh/Q_test")
 tune_status_display = {"TUNED_BY_SKIN": "Tuned to Q_test", "NO_TUNING_DARCY": "No Tuning - Darcy", "CHAIN_PI_BLIND": "Chain PI - Blind, No Tuning", "NO_TEST": "No Test"}.get(str(tune_status), str(tune_status))
 eff = (Q_test / AOF * 100.0) if AOF > 0 else 0.0
 err_pct = abs(Q_at_Pwf - Q_test) / Q_test * 100.0 if Q_test > 0 else 0.0
@@ -193,7 +197,8 @@ c1, c2, c3, c4 = st.columns(4)
 with c1:
     v = f"{C_gas:.6f}" if well_type == "GAS" else f"{PI_darcy:.3f}"
     lbl = "C (Backpressure)" if well_type == "GAS" else "PI Darcy (S_orig)"
-    st.markdown(f'<div class="kpi-card"><div class="kpi-label">{lbl}</div><div class="kpi-value">{v}</div><div class="kpi-sub">{well_type} • Before Tuning</div></div>', unsafe_allow_html=True)
+    sub = tune_status_display if well_type == "GAS" else f"{well_type} • Before Tuning"
+    st.markdown(f'<div class="kpi-card"><div class="kpi-label">{lbl}</div><div class="kpi-value">{v}</div><div class="kpi-sub">{sub}</div></div>', unsafe_allow_html=True)
 with c2:
     v = f"{n_gas:.2f}" if well_type == "GAS" else f"{PI_used:.3f}"
     lbl = "Exponent n" if well_type == "GAS" else "PI Used"
