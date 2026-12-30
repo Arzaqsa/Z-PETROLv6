@@ -28,6 +28,9 @@ gas_gravity = _pos("gas_gravity", 0.75)
 tubing_id = _pos("Tubing_ID", 2.875)
 pwh_input = _pos("THP", 150)
 MD_ft = _pos("MD", Depth)
+if not str(active).strip() or Pr <= 0 or Pwf_test <= 0:
+    st.warning("WARN: NO WELL LOADED")
+    st.stop()
 
 # --- Well type classification ---
 if GOR < 2000:
