@@ -90,6 +90,8 @@ else:
     S_tuned = _f("S", 5.0)
 C_gas = float(st.session_state.get("chain_C_gas", 0.0)) if chain_ok else 0.0
 n_gas = float(st.session_state.get("chain_n_gas", 0.85)) if chain_ok else 0.85
+if well_type == "GAS" and C_gas > 0:
+    PI_source_display = "Z1 Tuned"
 if well_type == "GAS" and C_gas <= 0:
     if Q_test > 0 and Pr > Pwf_test:
         C_gas = Q_test / (max(Pr**2 - Pwf_test**2, 1.0) ** n_gas)
@@ -208,6 +210,8 @@ if Q_test > 0 and Q_nodal > 0:
     _dev = abs(Q_nodal - Q_test) / max(Q_test, 1) * 100
     if _dev > 25:
         st.warning(f"WARN: Q_NODAL DEVIATES {_dev:.0f}% FROM Q_TEST - CHECK THP/TUBING")
+if Q_nodal > 0 and Pwf_nodal < 0.2 * Pr:
+    st.warning("WARN: EXTREME DRAWDOWN - CHECK THP / LIQUID LOADING")
 if nodal_status == "NO FLOW":
     st.warning("WARN: NO NATURAL FLOW - ARTIFICIAL LIFT REQUIRED")
 elif nodal_status != "SOLVED":
