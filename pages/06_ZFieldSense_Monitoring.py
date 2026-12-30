@@ -11,6 +11,8 @@
 #    v8 FIX: KPI = ZPro-Style cards, NOT st.metric(). Section headers = ZESP style.
 #    v8 FIX: Report key PI_Z1 -> PI_Used. Calculations UNCHANGED.
 # 9. v8.1 FIX: tune_status TUNED_BY_SKIN -> Tuned by Skin in banner. No raw code in UI.
+# 10. v8.2 FIX: Live defaults are a matched pair Q_test/Pwf_test, NOT
+#     Q_nodal with Pwf_test (false CRITICAL gap). Widgets sync on well change.
 import streamlit as st
 import numpy as np
 import pandas as pd
@@ -72,7 +74,7 @@ st.markdown(f"""
 # --- 2. AUDIT BAR ---
 st.markdown(f"""
 <div style="background:#F1F5F9; padding:10px 14px; border-radius:8px; border-left:4px solid #1E3A8A; font-size:13px; margin:12px 0;">
-  <b>Source:</b> {mode_chain} &nbsp;|&nbsp; <b>PI Source:</b> {PI_source} &nbsp;|&nbsp; <b>Q_nodal:</b> {Q_nodal:.0f} bpd &nbsp;|&nbsp; <b>Model:</b> {model_name} &nbsp;|&nbsp; <b>Q_test:</b> {Q_test:.0f} bpd (Read Only) &nbsp;|&nbsp; <b>Version:</b> v8.0.0
+  <b>Source:</b> {mode_chain} &nbsp;|&nbsp; <b>PI Source:</b> {PI_source} &nbsp;|&nbsp; <b>Q_nodal:</b> {Q_nodal:.0f} bpd &nbsp;|&nbsp; <b>Model:</b> {model_name} &nbsp;|&nbsp; <b>Q_test:</b> {Q_test:.0f} bpd (Read Only) &nbsp;|&nbsp; <b>Version:</b> v8.2.0
 </div>
 """, unsafe_allow_html=True)
 
@@ -84,14 +86,27 @@ for level, msg in errs:
 if has_error:
     st.stop()
 
+_fs_sig = (active, round(Q_test), round(Pwf_test), round(Pr))
+if st.session_state.get("fs_sig") != _fs_sig:
+    st.session_state["fs_sig"] = _fs_sig
+    st.session_state["fs_Tres"] = float(GW.get("T_F", 180.0))
+    st.session_state["fs_gg"] = float(GW.get("gas_gravity", 0.75))
+    st.session_state["fs_Ps"] = float(Pr)
+    st.session_state["fs_pwf"] = float(Pwf_test)
+    st.session_state["fs_q"] = float(Q_test)
+    st.session_state["fs_rerw"] = float(GW.get("re_rw", 2000.0))
+    st.session_state["fs_kh"] = float(GW.get("kh", 1500) or 1500)
+    st.session_state["fs_S"] = float(S_tuned)
+    st.session_state.pop("fs_oiltot", None)
+
 with st.sidebar:
     st.header("Inputs - Engineer")
     # v8 FIX: T_res from GW T_F, NOT gradient. Same as Z1/Z2/ZPro/ZESP.
     T_res = st.number_input("T_res (F)", value=float(GW.get("T_F", 180.0)), step=5.0, key="fs_Tres", help="From Global Well T_F, same as Z1/Z2/ZPro/ZESP.")
     gas_gravity = st.number_input("Gas Gravity", value=float(GW.get("gas_gravity", 0.75)), step=0.01, key="fs_gg")
     Ps_input = st.number_input("Ps - Shut-in Pressure (psi) - Engineer Input", value=float(Pr), step=50.0, key="fs_Ps", help="Measured shut-in pressure. NOT calculated from Logistic.")
-    pwf_live = st.number_input("Pwf Live (psi)", value=float(Pwf_test), step=50.0, key="fs_pwf")
-    q_live = st.number_input("Q Live (bpd)", value=float(Q_nodal), step=50.0, key="fs_q", help="Default = Q_nodal from ZPro. Change if you measured a new live rate.")
+    pwf_live = st.number_input("Pwf Live (psi)", value=float(Pwf_test), step=50.0, key="fs_pwf", help="Default = Pwf_test, paired with Q_test. Change both together for a new live measurement.")
+    q_live = st.number_input("Q Live (bpd)", value=float(Q_test), step=50.0, key="fs_q", help="Default = Q_test, paired with Pwf_test. Change both together for a new live measurement.")
     re_rw = st.number_input("re/rw", value=float(GW.get("re_rw", 2000.0)), step=100.0, key="fs_rerw")
     kh_input = st.number_input("kh (md-ft)", value=float(GW.get("kh", 1500) or 1500), step=100.0, key="fs_kh")
     S_input = st.number_input("Skin S", value=float(S_tuned), step=0.5, key="fs_S")
@@ -217,4 +232,4 @@ results = {
 }
 df_curve = pd.DataFrame({"Pwf (psi)": np.round(pwf_arr, 0), "Q Expected Vogel (bpd)": np.round(q_exp_arr, 0)})
 download_report(active, "FieldSense_Monitoring", GW, results, df_curve)
-st.caption("© 2026 Eng. Arzaq Al-Tairy | FieldSense v8 | Z-PETROL v8")
+st.caption("© 2026 Eng. Arzaq Al-Tairy | FieldSense v8.2 | Z-PETROL v8")
