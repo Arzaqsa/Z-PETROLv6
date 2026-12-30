@@ -107,7 +107,7 @@ def _apply_boundary_conditions(active, GW):
     norm = _norm_well_key(f"{GW['field']}|{active}")
     saved = _bc_store().get(norm, {})
     st.markdown("**3. Boundary Conditions - This Well**")
-    st.caption("Single source for Z2 / ZPro / ZESP. Saved per well.")
+    st.caption("Single source for Z1 / Z2 / ZPro / ZESP. Saved per well.")
     out = dict(GW)
     edited = {}
     for gw_key, label, step, fallback in _BC_FIELDS:
@@ -116,12 +116,20 @@ def _apply_boundary_conditions(active, GW):
         except Exception:
             base = 0.0
         if base <= 0:
+            try:
+                base = float(GW.get(gw_key))
+            except Exception:
+                base = 0.0
+        if base <= 0:
             base = float(GW.get("Depth", 8000.0)) if fallback is None else fallback
         wkey = f"bc_{gw_key}_{norm}"
-        if wkey not in st.session_state:
+        if wkey not in st.session_state or float(st.session_state[wkey]) <= 0:
             st.session_state[wkey] = base
-        edited[gw_key] = float(st.number_input(label, step=step, key=wkey))
-        out[gw_key] = edited[gw_key]
+        val = float(st.number_input(label, step=step, key=wkey))
+        if val <= 0:
+            val = base
+        edited[gw_key] = val
+        out[gw_key] = val
     _bc_store()[norm] = edited
     if st.button("Reset Boundary to Source Values", key=f"bc_reset_{norm}"):
         _bc_store().pop(norm, None)
@@ -129,7 +137,7 @@ def _apply_boundary_conditions(active, GW):
             st.session_state.pop(f"bc_{gw_key}_{norm}", None)
         st.rerun()
     if out["THP"] <= 0:
-        st.warning("THP = 0 غير واقعي. أدخل THP المقاس.")
+        st.warning("THP = 0 is not physical. Enter measured THP.")
     return out
 _MANUAL_KEYS = ["man_well", "man_field", "man_Pr", "man_Pb", "man_Q", "man_Pwf",
                 "man_GOR", "man_API", "man_WC", "man_Depth", "man_kh", "man_S",
