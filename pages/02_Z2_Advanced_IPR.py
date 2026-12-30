@@ -29,7 +29,26 @@ tubing_id = _pos("Tubing_ID", 2.875)
 pwh_input = _pos("THP", 150)
 MD_ft = _pos("MD", Depth)
 if not str(active).strip() or Pr <= 0 or Pwf_test <= 0:
-    st.warning("WARN: NO WELL LOADED")
+    st.markdown(f"""
+    <style>
+        .kpi-card {{ background: white; border: 1px solid #E2E8F0; border-radius: 14px; padding: 16px 18px; box-shadow: 0 2px 10px rgba(0,0,0,0.04); }}
+        .kpi-label {{ font-size: 12px; color: #64748B; font-weight: 700; text-transform: uppercase; letter-spacing: 0.6px; }}
+        .kpi-value {{ font-size: 26px; font-weight: 800; color: #0F172A; margin: 4px 0 0 0; }}
+        .kpi-sub {{ font-size: 12px; color: #94A3B8; margin-top: 2px; }}
+    </style>
+    <div style="background: linear-gradient(135deg,#0F172A 0%,#1E3A8A 55%,#2563EB 100%); padding: 22px 28px; border-radius: 14px; color: white; margin-bottom: 14px;">
+      <h1 style="margin:0; font-size: 28px;">Z2 - Advanced IPR + Nodal</h1>
+      <p style="margin: 6px 0 0 0; opacity: 0.9; font-size: 14px;">Well: {active} &nbsp;|&nbsp; Field: {field}</p>
+    </div>
+    <div style="background:#F1F5F9; padding:10px 14px; border-radius:8px; border-left:4px solid #1E3A8A; font-size:13px; margin:0 0 12px 0;">
+      <b>Source:</b> {mode_chain} &nbsp;|&nbsp; <b>Q_test:</b> {Q_test:.0f}
+    </div>
+    """, unsafe_allow_html=True)
+    c1, c2, c3, c4 = st.columns(4)
+    for col, lbl, sub in [(c1, "PI (from Z1)", "No well loaded"), (c2, "AOF", "bpd"), (c3, "Q Nodal (Operating)", "bpd"), (c4, "Pwf Nodal", "psi")]:
+        with col:
+            st.markdown(f'<div class="kpi-card"><div class="kpi-label">{lbl}</div><div class="kpi-value">0</div><div class="kpi-sub">{sub}</div></div>', unsafe_allow_html=True)
+    st.error("ERROR: NO WELL LOADED - LOAD DEFAULT WELL OR ENTER DATA")
     st.stop()
 
 # --- Well type classification ---
