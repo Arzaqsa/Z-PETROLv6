@@ -66,7 +66,7 @@ with st.sidebar:
     st.caption(f"Pwf_test = {Pwf_test:.0f} psi")
     use_tuning = st.checkbox("Tune by Skin to Q_test (PROSPER)", value=True, key="z1_tune")
     st.caption("OFF = Blind: use Chain PI of this well, no recalibration.")
-    use_lab_pvt = st.checkbox("Use Lab PVT (Bo / mu Manual)", value=False, key="z1_lab_pvt", help="OFF = Vasquez-Beggs calibrated to Pb. ON = Bo/mu from Global Well Advanced.")
+    use_lab_pvt = st.checkbox("Use Lab PVT (Bo / mu Manual)", value=False, key=f"z1_lab_pvt_{well_key}", help="OFF = Vasquez-Beggs calibrated to Pb. ON = Bo/mu from Global Well Advanced.")
     st.caption("By Arzaq Altairy")
 P_pvt = Pb if Pr > Pb else Pr
 pvt = pvt_at(P_pvt, T_res, API, gas_gravity, GOR, Pb=Pb)
@@ -137,6 +137,8 @@ df = pd.DataFrame({"Pwf (psi)": np.round(pwf_arr, 0), "Q Used (bpd)": np.round(q
 st.dataframe(df, use_container_width=True, hide_index=True)
 st.caption("Method: Darcy PI = kh / [141.2 x Bo x mu x (ln(re/rw) - 0.75 + S)] | Vogel Composite | Tuning: Solve PI from Q_test, convert to Skin. No Factor. | PVT calibrated to this well Pb/GOR | Core v9")
 df_report = pd.DataFrame({"Q (bpd)": np.round(q_arr, 0), "Pwf (psi)": np.round(pwf_arr, 0)})
-results = {"PI_Darcy": float(PI_darcy), "PI_Tuned": float(PI_used), "PI_Used": float(PI_used), "Skin_Tuned": float(S_tuned), "AOF": float(AOF), "Qb": float(Qb), "Q_at_Pwf_test": float(Q_at_Pwf), "Q_test": float(Q_test), "Error_pct": float(err_pct), "Efficiency": float(eff), "Flow_Regime": flow_regime, "Tuning_Status": tune_status, "Bo_at_Pwf": float(pvt_test["Bo"]), "mu_o_at_Pwf": float(pvt_test["mu_o"]), "Rs_at_Pwf": float(Rs), "Z_at_Pwf": float(Zf), "T_res": float(T_res)}
-download_report(active, "Z1", GW, results, df_report)
+results = {"PI_Darcy": float(PI_darcy), "PI_Tuned": float(PI_used), "PI_Used": float(PI_used), "Skin_Tuned": float(S_tuned), "AOF": float(AOF), "Qb": float(Qb), "Q_Vogel_at_Pwf_test_bpd": float(Q_at_Pwf), "Q_test": float(Q_test), "Gap_Pct": float(err_pct), "Efficiency": float(eff), "Regime": flow_regime, "Tuning_Status": tune_status, "Bo_at_Pwf": float(pvt_test["Bo"]), "mu_o_at_Pwf": float(pvt_test["mu_o"]), "Rs_at_Pwf": float(Rs), "Z_at_Pwf": float(Zf), "T_res": float(T_res)}
+GW_report = dict(GW)
+GW_report["Pwf"] = float(Pwf_test)
+download_report(active, "Z1", GW_report, results, df_report)
 st.caption("© 2026 Eng. Arzaq Al-Tairy | Z1 v9.1 | Z-PETROL")
