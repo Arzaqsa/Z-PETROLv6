@@ -48,14 +48,15 @@ active, GW, mode_chain = sidebar_global_well()
 def _num(key):
     try:
         v = GW.get(key)
-        return None if v in (None, "", "-") else float(v)
+        return None if v in (None, "", "-", 0, "0") else float(v)
     except Exception:
         return None
 
 GOR, API, WC = _num("GOR"), _num("API"), _num("WC")
 Pr, Pb, Pwf, THP = _num("Pr"), _num("Pb"), _num("Pwf"), _num("THP")
+has_well = bool(str(active).strip()) and Pr is not None and Pwf is not None
 
-if GOR is None:
+if not has_well or GOR is None:
     well_type = "UNKNOWN"
 elif GOR < 2000:
     well_type = "OIL"
@@ -66,22 +67,23 @@ else:
 st.session_state["well_type"] = well_type
 
 alerts = []
-if GOR is None:
-    alerts.append(("WARNING", "WARN: GOR MISSING - WELL TYPE UNKNOWN"))
-if well_type == "OIL" and API is not None and API > 45:
-    alerts.append(("WARNING", "WARN: TYPE CONFLICT - CHECK GOR/API"))
-if well_type == "GAS" and API is not None and API < 40:
-    alerts.append(("WARNING", "WARN: TYPE CONFLICT - CHECK GOR/API"))
-if well_type == "GAS" and WC is not None and WC > 50:
-    alerts.append(("WARNING", "WARN: HIGH WC IN GAS WELL"))
-if WC is not None and WC > 80:
-    alerts.append(("WARNING", "WARN: VERY HIGH WC"))
-if Pr is not None and Pwf is not None and Pwf >= Pr:
-    alerts.append(("ERROR", "ERROR: Pwf >= Pr"))
-if Pwf is not None and THP is not None and THP >= Pwf:
-    alerts.append(("ERROR", "ERROR: THP >= Pwf"))
-if Pr is not None and Pb is not None and Pb > Pr:
-    alerts.append(("WARNING", "WARN: Pb > Pr - SATURATED RESERVOIR"))
+if has_well:
+    if GOR is None:
+        alerts.append(("WARNING", "WARN: GOR MISSING - WELL TYPE UNKNOWN"))
+    if well_type == "OIL" and API is not None and API > 45:
+        alerts.append(("WARNING", "WARN: TYPE CONFLICT - CHECK GOR/API"))
+    if well_type == "GAS" and API is not None and API < 40:
+        alerts.append(("WARNING", "WARN: TYPE CONFLICT - CHECK GOR/API"))
+    if well_type == "GAS" and WC is not None and WC > 50:
+        alerts.append(("WARNING", "WARN: HIGH WC IN GAS WELL"))
+    if WC is not None and WC > 80:
+        alerts.append(("WARNING", "WARN: VERY HIGH WC"))
+    if Pwf >= Pr:
+        alerts.append(("ERROR", "ERROR: Pwf >= Pr"))
+    if THP is not None and THP >= Pwf:
+        alerts.append(("ERROR", "ERROR: THP >= Pwf"))
+    if Pb is not None and Pb > Pr:
+        alerts.append(("WARNING", "WARN: Pb > Pr - SATURATED RESERVOIR"))
 
 st.markdown(f"""
 <div class="hero">
@@ -107,7 +109,7 @@ for level, msg in alerts:
         st.warning(msg)
 
 well_key = f"{GW.get('field', '')}|{active}"
-_chain_pi = get_chain_pi(well_key=well_key)
+_chain_pi = get_chain_pi(well_key=well_key) if has_well else None
 if _chain_pi is not None:
     pi_val, pi_source = float(_chain_pi), "Tuned (Z1)"
 else:
@@ -116,14 +118,16 @@ try:
     pi_display = f"{float(pi_val):.3f}"
 except Exception:
     pi_display = str(pi_val)
-q_test = GW.get("Q_test", "-")
-pr_val = GW.get("Pr", "-")
-pwf_val = GW.get("Pwf", "-")
-wc_val = GW.get("WC", "-")
-gor_val = GW.get("GOR", "-")
+q_test = GW.get("Q_test", "-") if has_well else "-"
+pr_val = GW.get("Pr", "-") if has_well else "-"
+pwf_val = GW.get("Pwf", "-") if has_well else "-"
+wc_val = GW.get("WC", "-") if has_well else "-"
+gor_val = GW.get("GOR", "-") if has_well else "-"
+if not has_well:
+    pi_display = "-"
 c1, c2, c3, c4, c5, c6 = st.columns(6)
 with c1:
-    st.markdown(f'<div class="kpi-card"><div class="kpi-label">Well</div><div class="kpi-value">{active}</div><div class="kpi-sub">Active Well</div></div>', unsafe_allow_html=True)
+    st.markdown(f'<div class="kpi-card"><div class="kpi-label">Well</div><div class="kpi-value">{active if has_well else "-"}</div><div class="kpi-sub">Active Well</div></div>', unsafe_allow_html=True)
 with c2:
     st.markdown(f'<div class="kpi-card"><div class="kpi-label">Well Type</div><div class="kpi-value">{well_type}</div><div class="kpi-sub">GOR {gor_val} scf/stb</div></div>', unsafe_allow_html=True)
 with c3:
@@ -134,7 +138,9 @@ with c5:
     st.markdown(f'<div class="kpi-card"><div class="kpi-label">Pr / Pwf</div><div class="kpi-value">{pr_val} / {pwf_val}</div><div class="kpi-sub">psi</div></div>', unsafe_allow_html=True)
 with c6:
     st.markdown(f'<div class="kpi-card"><div class="kpi-label">Water Cut</div><div class="kpi-value">{wc_val} %</div><div class="kpi-sub">WC</div></div>', unsafe_allow_html=True)
-if str(pi_val) in ["-", "None", ""] or str(q_test) in ["-", "None", ""]:
+if not has_well:
+    st.warning("WARN: NO WELL LOADED")
+elif str(pi_val) in ["-", "None", ""] or str(q_test) in ["-", "None", ""]:
     st.warning("WARN: INCOMPLETE WELL DATA")
 else:
     st.success(f"Connected: Well = {active} | Type = {well_type} | Mode = {mode_chain} | PI = {pi_display} ({pi_source}) | Q_test = {q_test}")
