@@ -89,8 +89,14 @@ def _persist():
     return st.session_state.setdefault("_global_well_persist", {})
 def _seed(key, default):
     p = _persist()
-    if key not in st.session_state:
-        st.session_state[key] = p.get(key, default)
+    saved = p.get(key, default)
+    if saved in (None, "", 0, 0.0) and default not in (None, "", 0, 0.0):
+        saved = default
+    if key not in st.session_state or st.session_state[key] in (None, "", 0, 0.0):
+        if default not in (None, "", 0, 0.0):
+            st.session_state[key] = saved
+        elif key not in st.session_state:
+            st.session_state[key] = saved
 def _save(keys):
     p = _persist()
     for k in keys:
@@ -214,6 +220,11 @@ def sidebar_global_well():
             re_rw_m = st.number_input("re/rw", step=100.0, key="man_re_rw")
             PI_manual_m = st.number_input("PI Initial (bpd/psi) - Overridden by Z1 Tuning", step=0.1, key="man_PI")
         _save(_MANUAL_KEYS)
+        if st.button("Reset to Default Well", key="reset_default_v9"):
+            for k in _MANUAL_KEYS + ["use_manual_v9"]:
+                st.session_state.pop(k, None)
+                _persist().pop(k, None)
+            st.rerun()
         _seed("use_manual_v9", False)
         use_manual = st.checkbox("Use Manual Input", key="use_manual_v9")
         _save(["use_manual_v9"])
