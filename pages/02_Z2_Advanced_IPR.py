@@ -1,3 +1,4 @@
+import math
 import streamlit as st
 import numpy as np
 import pandas as pd
@@ -27,16 +28,59 @@ gas_gravity = _pos("gas_gravity", 0.75)
 tubing_id = _pos("Tubing_ID", 2.875)
 pwh_input = _pos("THP", 150)
 MD_ft = _pos("MD", Depth)
+
+# --- Well type classification ---
+if GOR < 2000:
+    well_type = "OIL"
+elif GOR <= 50000:
+    well_type = "MIXED"
+else:
+    well_type = "GAS"
+st.session_state["well_type"] = well_type
+alerts = []
+if well_type == "OIL" and API > 45:
+    alerts.append("WARN: TYPE CONFLICT - CHECK GOR/API")
+if well_type == "GAS" and API < 40:
+    alerts.append("WARN: TYPE CONFLICT - CHECK GOR/API")
+if well_type == "GAS" and WC > 50:
+    alerts.append("WARN: HIGH WC IN GAS WELL")
+if WC > 80:
+    alerts.append("WARN: VERY HIGH WC")
+if well_type != "GAS":
+    if Pb > Pr:
+        alerts.append("WARN: Pb > Pr - SATURATED RESERVOIR")
+    elif Pwf_test < Pb:
+        alerts.append("WARN: Pwf < Pb - TWO-PHASE FLOW")
+    else:
+        alerts.append("INFO: UNDERSATURATED - SINGLE PHASE")
+if pwh_input >= Pwf_test:
+    alerts.append("ERROR: THP >= Pwf")
+
 errs = validate_well_inputs(Pr, Pb, Q_test, Pwf_test, GOR, API, WC, Depth)
-has_error = any(l == "ERROR" for l, _ in errs)
+has_error = any(l == "ERROR" for l, _ in errs) or any(a.startswith("ERROR") for a in alerts)
 chain_pi = get_chain_pi(well_key=well_key)
-if chain_pi is not None and chain_pi > 0:
+chain_ok = st.session_state.get("chain_well_key") == well_key
+if chain_pi is not None and chain_pi > 0 and well_type != "GAS":
     PI_used, PI_source, PI_source_display = float(chain_pi), "Z1 Tuned", "Z1 Tuned"
-    S_tuned = float(st.session_state.get("chain_S_tuned", GW.get("S", 5.0))) if st.session_state.get("chain_well_key") == well_key else _f("S", 5.0)
+    S_tuned = float(st.session_state.get("chain_S_tuned", GW.get("S", 5.0))) if chain_ok else _f("S", 5.0)
 else:
     PI_used, PI_source, PI_source_display = _f("PI_manual", _f("PI", 0.8)), "GW Manual (Z1 NOT run)", "Manual - Run Z1 First"
     S_tuned = _f("S", 5.0)
-model_name = get_model_recommendation(Pr, Pb)
+C_gas = float(st.session_state.get("chain_C_gas", 0.0)) if chain_ok else 0.0
+n_gas = float(st.session_state.get("chain_n_gas", 0.85)) if chain_ok else 0.85
+if well_type == "GAS" and C_gas <= 0:
+    if Q_test > 0 and Pr > Pwf_test:
+        C_gas = Q_test / (max(Pr**2 - Pwf_test**2, 1.0) ** n_gas)
+        PI_source_display = "Test Point - Run Z1 First"
+    else:
+        alerts.append("ERROR: NO GAS TEST POINT - RUN Z1 FIRST")
+        has_error = True
+if well_type == "GAS":
+    model_name = "Backpressure + Gas VLP"
+elif well_type == "MIXED":
+    model_name = "Vogel + Beggs-Brill (Mixed)"
+else:
+    model_name = get_model_recommendation(Pr, Pb)
 st.markdown(f"""
 <style>
     .kpi-card {{ background: white; border: 1px solid #E2E8F0; border-radius: 14px; padding: 16px 18px; box-shadow: 0 2px 10px rgba(0,0,0,0.04); }}
@@ -47,25 +91,32 @@ st.markdown(f"""
 </style>
 <div style="background: linear-gradient(135deg,#0F172A 0%,#1E3A8A 55%,#2563EB 100%); padding: 22px 28px; border-radius: 14px; color: white; margin-bottom: 14px;">
   <h1 style="margin:0; font-size: 28px;">Z2 - Advanced IPR + Nodal</h1>
-  <p style="margin: 6px 0 0 0; opacity: 0.9; font-size: 14px;">Vogel + Beggs-Brill VLP &nbsp;|&nbsp; Well: {active} &nbsp;|&nbsp; Field: {field} &nbsp;|&nbsp; PI from Z1: {PI_used:.3f}</p>
+  <p style="margin: 6px 0 0 0; opacity: 0.9; font-size: 14px;">Well Type: {well_type} &nbsp;|&nbsp; {model_name} &nbsp;|&nbsp; Well: {active} &nbsp;|&nbsp; Field: {field}</p>
 </div>
 """, unsafe_allow_html=True)
 st.markdown(f"""
 <div style="background:#F1F5F9; padding:10px 14px; border-radius:8px; border-left:4px solid #1E3A8A; font-size:13px; margin:0 0 12px 0;">
-  <b>Source:</b> {mode_chain} &nbsp;|&nbsp; <b>PI Source:</b> {PI_source_display} &nbsp;|&nbsp; <b>S_tuned:</b> {S_tuned:.2f} &nbsp;|&nbsp; <b>Model:</b> {model_name} &nbsp;|&nbsp; <b>Q_test:</b> {Q_test:.0f} bpd (NOT overwritten)
+  <b>Source:</b> {mode_chain} &nbsp;|&nbsp; <b>Well Type:</b> {well_type} &nbsp;|&nbsp; <b>PI Source:</b> {PI_source_display} &nbsp;|&nbsp; <b>S_tuned:</b> {S_tuned:.2f} &nbsp;|&nbsp; <b>Model:</b> {model_name} &nbsp;|&nbsp; <b>Q_test:</b> {Q_test:.0f} (NOT overwritten)
 </div>
 """, unsafe_allow_html=True)
 for level, msg in errs:
+    if well_type == "GAS" and "Vogel" in msg:
+        continue
     if level == "ERROR":
         st.error(msg)
     elif level == "WARNING":
         st.warning(msg)
+for a in alerts:
+    if a.startswith("ERROR"):
+        st.error(a)
+    elif a.startswith("INFO"):
+        st.info(a)
+    else:
+        st.warning(a)
 if has_error:
     st.stop()
-if PI_source.startswith("GW Manual"):
-    st.warning("Z1 not run for this well. PI is Manual. Run Z1 first for tuned PI.")
-if pwh_input <= 0:
-    st.warning("THP = 0 is not physical. Correct it in section 3 in the sidebar.")
+if well_type != "GAS" and PI_source.startswith("GW Manual"):
+    st.warning("WARN: Z1 NOT RUN - UNCALIBRATED PI")
 with st.sidebar:
     st.markdown("---")
     st.header("Z2 - VLP Boundary (Read Only)")
@@ -73,75 +124,90 @@ with st.sidebar:
     st.caption(f"T_res {T_res:.0f} F | Gas Gravity {gas_gravity:.2f}")
     st.caption("Edit in section 3 above. Same values in ZPro / ZESP.")
     st.caption("By Arzaq Altairy")
-def vlp_at_q_oil(q_oil):
-    q_liq = q_oil / max(1.0 - WC / 100.0, 0.01)
+
+def inflow_pwf(q):
+    if well_type == "GAS":
+        return math.sqrt(max(Pr**2 - (q / C_gas) ** (1.0 / n_gas), 0.0)) if C_gas > 0 else Pr
+    return vogel_pwf(Pr, Pb, PI_used, q)
+
+def vlp_at_q(q):
+    if well_type == "GAS":
+        T_avg_R = T_res + 460.0 - 40.0
+        s = 0.0375 * gas_gravity * Depth / (T_avg_R * 0.90)
+        k_fric = 0.002 * (2.875 / tubing_id) ** 5 * (Depth / 8000.0)
+        return math.sqrt(pwh_input**2 * math.exp(s) + k_fric * q**2)
+    q_liq = q / max(1.0 - WC / 100.0, 0.01)
     return vlp_pwf_segmented(q_liq, pwh_input, Depth, T_res, API, gas_gravity, GOR, WC, tubing_id, MD_ft=MD_ft, Pb=Pb)
-AOF = vogel_aof(Pr, Pb, PI_used)
+
+AOF = C_gas * (Pr**2) ** n_gas if well_type == "GAS" else vogel_aof(Pr, Pb, PI_used)
 Q_grid = np.linspace(0, AOF * 1.05 if AOF > 0 else 100, 60)
-P_inflow = np.array([vogel_pwf(Pr, Pb, PI_used, q) for q in Q_grid])
-P_vlp = np.array([vlp_at_q_oil(q) for q in Q_grid])
+P_inflow = np.array([inflow_pwf(q) for q in Q_grid])
+P_vlp = np.array([vlp_at_q(q) for q in Q_grid])
 diff = P_inflow - P_vlp
 idx = np.where(np.diff(np.sign(diff)) != 0)[0]
 if len(idx) > 0:
     i = idx[-1]
     lo, hi = Q_grid[i], Q_grid[i + 1]
-    f_lo = vogel_pwf(Pr, Pb, PI_used, lo) - vlp_at_q_oil(lo)
+    f_lo = inflow_pwf(lo) - vlp_at_q(lo)
     for _ in range(40):
         mid = 0.5 * (lo + hi)
-        f_mid = vogel_pwf(Pr, Pb, PI_used, mid) - vlp_at_q_oil(mid)
+        f_mid = inflow_pwf(mid) - vlp_at_q(mid)
         if f_lo * f_mid <= 0:
             hi = mid
         else:
             lo, f_lo = mid, f_mid
     Q_nodal = float(0.5 * (lo + hi))
-    Pwf_nodal = float(vogel_pwf(Pr, Pb, PI_used, Q_nodal))
-    nodal_status = "SOLVED - Intersection Found"
+    Pwf_nodal = float(inflow_pwf(Q_nodal))
+    nodal_status = "SOLVED"
 elif np.all(diff < 0):
     Q_nodal, Pwf_nodal = 0.0, float(Pr)
-    nodal_status = "NO FLOW - VLP > IPR at all rates. Needs Artificial Lift (ESP / Gas Lift)."
+    nodal_status = "NO FLOW"
 else:
     Q_nodal, Pwf_nodal = float(Q_grid[-1]), float(P_inflow[-1])
-    nodal_status = "VLP < IPR at all rates - Check Pwh / Tubing."
+    nodal_status = "NO INTERSECTION - CHECK THP/TUBING"
 st.session_state["chain_Q_nodal"] = float(Q_nodal)
 st.session_state["chain_Pwf_nodal"] = float(Pwf_nodal)
 st.session_state["chain_VLP_Pwh"] = float(pwh_input)
 st.session_state["chain_well_key"] = well_key
+q_unit = "Mscf/d" if well_type == "GAS" else "bpd"
 c1, c2, c3, c4 = st.columns(4)
 with c1:
-    st.markdown(f'<div class="kpi-card"><div class="kpi-label">PI (from Z1)</div><div class="kpi-value">{PI_used:.3f}</div><div class="kpi-sub">bpd/psi • {PI_source_display}</div></div>', unsafe_allow_html=True)
+    v = f"{C_gas:.6f}" if well_type == "GAS" else f"{PI_used:.3f}"
+    lbl = "C (from Z1)" if well_type == "GAS" else "PI (from Z1)"
+    st.markdown(f'<div class="kpi-card"><div class="kpi-label">{lbl}</div><div class="kpi-value">{v}</div><div class="kpi-sub">{PI_source_display}</div></div>', unsafe_allow_html=True)
 with c2:
-    st.markdown(f'<div class="kpi-card"><div class="kpi-label">AOF</div><div class="kpi-value">{AOF:,.0f}</div><div class="kpi-sub">bpd oil • Vogel</div></div>', unsafe_allow_html=True)
+    st.markdown(f'<div class="kpi-card"><div class="kpi-label">AOF</div><div class="kpi-value">{AOF:,.0f}</div><div class="kpi-sub">{q_unit} • {well_type}</div></div>', unsafe_allow_html=True)
 with c3:
-    st.markdown(f'<div class="kpi-card"><div class="kpi-label">Q Nodal (Operating)</div><div class="kpi-value">{Q_nodal:,.0f}</div><div class="kpi-sub">bpd oil • IPR ∩ VLP</div></div>', unsafe_allow_html=True)
+    st.markdown(f'<div class="kpi-card"><div class="kpi-label">Q Nodal (Operating)</div><div class="kpi-value">{Q_nodal:,.0f}</div><div class="kpi-sub">{q_unit} • IPR ∩ VLP</div></div>', unsafe_allow_html=True)
 with c4:
     st.markdown(f'<div class="kpi-card"><div class="kpi-label">Pwf Nodal</div><div class="kpi-value">{Pwf_nodal:.0f}</div><div class="kpi-sub">psi • Operating Point</div></div>', unsafe_allow_html=True)
-st.caption(f"Nodal: {nodal_status} | VLP: Beggs-Brill 50 seg, PVT calibrated to Pb | Q_test={Q_test:.0f} @ Pwf_test={Pwf_test:.0f} | Tubing {tubing_id:.3f} in | Pwh {pwh_input:.0f} psi")
+st.caption(f"Nodal: {nodal_status} | Q_test={Q_test:.0f} @ Pwf_test={Pwf_test:.0f} | Tubing {tubing_id:.3f} in | THP {pwh_input:.0f} psi")
 if Q_test > 0 and Q_nodal > 0:
     _dev = abs(Q_nodal - Q_test) / max(Q_test, 1) * 100
     if _dev > 25:
-        st.warning(f"Q Nodal ({Q_nodal:.0f}) deviates {_dev:.0f}% from Q_test ({Q_test:.0f}). Check THP at test time vs current THP {pwh_input:.0f} psi, or Tubing ID. Do NOT force Q_nodal to Test.")
-if "NO FLOW" in nodal_status:
-    st.warning("Well does not flow naturally. Go to ZESP / ZGasLift. Do NOT force Q_nodal.")
-elif "SOLVED" not in nodal_status:
-    st.warning(nodal_status)
+        st.warning(f"WARN: Q_NODAL DEVIATES {_dev:.0f}% FROM Q_TEST - CHECK THP/TUBING")
+if nodal_status == "NO FLOW":
+    st.warning("WARN: NO NATURAL FLOW - ARTIFICIAL LIFT REQUIRED")
+elif nodal_status != "SOLVED":
+    st.warning(f"WARN: {nodal_status}")
 st.markdown('<div class="sec-title">NODAL CURVE - IPR vs VLP</div>', unsafe_allow_html=True)
 fig = go.Figure()
-fig.add_trace(go.Scatter(x=Q_grid[1:], y=P_inflow[1:], mode="lines", name="IPR (Vogel)", line=dict(color="#1E3A8A", width=3)))
-fig.add_trace(go.Scatter(x=Q_grid[1:], y=P_vlp[1:], mode="lines", name=f"VLP Beggs-Brill (Pwh={pwh_input:.0f})", line=dict(color="#EF4444", width=3)))
+fig.add_trace(go.Scatter(x=Q_grid[1:], y=P_inflow[1:], mode="lines", name="IPR", line=dict(color="#1E3A8A", width=3)))
+fig.add_trace(go.Scatter(x=Q_grid[1:], y=P_vlp[1:], mode="lines", name=f"VLP (THP={pwh_input:.0f})", line=dict(color="#EF4444", width=3)))
 if Q_nodal > 0:
     fig.add_trace(go.Scatter(x=[Q_nodal], y=[Pwf_nodal], mode="markers", name=f"Operating {Q_nodal:.0f} @ {Pwf_nodal:.0f}", marker=dict(color="#10B981", size=14, symbol="star")))
 if Q_test > 0:
     fig.add_trace(go.Scatter(x=[Q_test], y=[Pwf_test], mode="markers", name="Test Point", marker=dict(color="#F97316", size=12, symbol="diamond")))
 fig.add_hline(y=Pr, line_dash="dot", line_color="grey", annotation_text=f"Pr {Pr:.0f}")
-fig.add_hline(y=Pb, line_dash="dot", line_color="orange", annotation_text=f"Pb {Pb:.0f}")
-fig.update_layout(title=f"Nodal - {active} | IPR vs VLP", xaxis_title="Q Oil (bpd)", yaxis_title="Pwf (psi)", template="plotly_white", height=480, legend=dict(orientation="h", y=-0.15), yaxis=dict(autorange="reversed", range=[max(P_vlp.max(), Pr), 0]))
+if well_type != "GAS":
+    fig.add_hline(y=Pb, line_dash="dot", line_color="orange", annotation_text=f"Pb {Pb:.0f}")
+fig.update_layout(title=f"Nodal - {active} | {well_type} | IPR vs VLP", xaxis_title=f"Q ({q_unit})", yaxis_title="Pwf (psi)", template="plotly_white", height=480, legend=dict(orientation="h", y=-0.15), yaxis=dict(autorange="reversed", range=[max(P_vlp.max(), Pr), 0]))
 st.plotly_chart(fig, use_container_width=True)
 st.markdown('<div class="sec-title">NODAL TABLE</div>', unsafe_allow_html=True)
-df = pd.DataFrame({"Q Oil (bpd)": np.round(Q_grid, 0), "P_Inflow Vogel (psi)": np.round(P_inflow, 0), "P_VLP (psi)": np.round(P_vlp, 0)})
+df = pd.DataFrame({f"Q ({q_unit})": np.round(Q_grid, 0), "P_Inflow (psi)": np.round(P_inflow, 0), "P_VLP (psi)": np.round(P_vlp, 0)})
 st.dataframe(df.iloc[::3], use_container_width=True, hide_index=True)
-st.caption("Method: IPR Vogel | VLP Beggs-Brill, Q_liq = Q_oil/(1-WC) | Operating = Intersection, bisection refined | Core v9")
-results = {"PI_from_Z1": float(PI_used), "PI_Source": PI_source, "Skin_Tuned": float(S_tuned), "AOF": float(AOF), "Q_Nodal": float(Q_nodal), "Pwf_Nodal": float(Pwf_nodal), "Nodal_Status": nodal_status, "Tubing_ID": float(tubing_id), "Pwh_THP": float(pwh_input), "T_res": float(T_res), "Regime": "Darcy + Vogel (Composite) - Undersaturated" if Pr > Pb else "Pure Vogel - Saturated"}
+results = {"Well_Type": well_type, "Model": model_name, "Alerts": " | ".join(alerts), "PI_from_Z1": float(PI_used), "C_gas": float(C_gas), "n_gas": float(n_gas), "PI_Source": PI_source, "Skin_Tuned": float(S_tuned), "AOF": float(AOF), "Q_Nodal": float(Q_nodal), "Pwf_Nodal": float(Pwf_nodal), "Nodal_Status": nodal_status, "Tubing_ID": float(tubing_id), "Pwh_THP": float(pwh_input), "T_res": float(T_res)}
 GW_report = dict(GW)
 GW_report["Pwf"] = float(Pwf_test)
 download_report(active, "Z2", GW_report, results, df.iloc[1:].reset_index(drop=True))
-st.caption("© 2026 Eng. Arzaq Al-Tairy | Z2 v9.1 | Z-PETROL")
+st.caption("© 2026 Eng. Arzaq Al-Tairy | Z2 v9.2 | Z-PETROL")
