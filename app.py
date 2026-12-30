@@ -44,6 +44,45 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 active, GW, mode_chain = sidebar_global_well()
+
+def _num(key):
+    try:
+        v = GW.get(key)
+        return None if v in (None, "", "-") else float(v)
+    except Exception:
+        return None
+
+GOR, API, WC = _num("GOR"), _num("API"), _num("WC")
+Pr, Pb, Pwf, THP = _num("Pr"), _num("Pb"), _num("Pwf"), _num("THP")
+
+if GOR is None:
+    well_type = "UNKNOWN"
+elif GOR < 2000:
+    well_type = "OIL"
+elif GOR <= 50000:
+    well_type = "MIXED"
+else:
+    well_type = "GAS"
+st.session_state["well_type"] = well_type
+
+alerts = []
+if GOR is None:
+    alerts.append(("WARNING", "WARN: GOR MISSING - WELL TYPE UNKNOWN"))
+if well_type == "OIL" and API is not None and API > 45:
+    alerts.append(("WARNING", "WARN: TYPE CONFLICT - CHECK GOR/API"))
+if well_type == "GAS" and API is not None and API < 40:
+    alerts.append(("WARNING", "WARN: TYPE CONFLICT - CHECK GOR/API"))
+if well_type == "GAS" and WC is not None and WC > 50:
+    alerts.append(("WARNING", "WARN: HIGH WC IN GAS WELL"))
+if WC is not None and WC > 80:
+    alerts.append(("WARNING", "WARN: VERY HIGH WC"))
+if Pr is not None and Pwf is not None and Pwf >= Pr:
+    alerts.append(("ERROR", "ERROR: Pwf >= Pr"))
+if Pwf is not None and THP is not None and THP >= Pwf:
+    alerts.append(("ERROR", "ERROR: THP >= Pwf"))
+if Pr is not None and Pb is not None and Pb > Pr:
+    alerts.append(("WARNING", "WARN: Pb > Pr - SATURATED RESERVOIR"))
+
 st.markdown(f"""
 <div class="hero">
   <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:12px;">
@@ -54,11 +93,19 @@ st.markdown(f"""
     </div>
     <div style="text-align:right;">
       <div class="hero-badge">● CONNECTED: {active}</div><br>
+      <div class="hero-badge">WELL TYPE: {well_type}</div><br>
       <div class="hero-badge">MODE: {mode_chain}</div>
     </div>
   </div>
 </div>
 """, unsafe_allow_html=True)
+
+for level, msg in alerts:
+    if level == "ERROR":
+        st.error(msg)
+    else:
+        st.warning(msg)
+
 well_key = f"{GW.get('field', '')}|{active}"
 _chain_pi = get_chain_pi(well_key=well_key)
 if _chain_pi is not None:
@@ -73,21 +120,24 @@ q_test = GW.get("Q_test", "-")
 pr_val = GW.get("Pr", "-")
 pwf_val = GW.get("Pwf", "-")
 wc_val = GW.get("WC", "-")
-c1, c2, c3, c4, c5 = st.columns(5)
+gor_val = GW.get("GOR", "-")
+c1, c2, c3, c4, c5, c6 = st.columns(6)
 with c1:
     st.markdown(f'<div class="kpi-card"><div class="kpi-label">Well</div><div class="kpi-value">{active}</div><div class="kpi-sub">Active Well</div></div>', unsafe_allow_html=True)
 with c2:
-    st.markdown(f'<div class="kpi-card"><div class="kpi-label">PI</div><div class="kpi-value">{pi_display}</div><div class="kpi-sub">bbl/d/psi • {pi_source}</div></div>', unsafe_allow_html=True)
+    st.markdown(f'<div class="kpi-card"><div class="kpi-label">Well Type</div><div class="kpi-value">{well_type}</div><div class="kpi-sub">GOR {gor_val} scf/stb</div></div>', unsafe_allow_html=True)
 with c3:
-    st.markdown(f'<div class="kpi-card"><div class="kpi-label">Q Test</div><div class="kpi-value">{q_test}</div><div class="kpi-sub">bbl/d</div></div>', unsafe_allow_html=True)
+    st.markdown(f'<div class="kpi-card"><div class="kpi-label">PI</div><div class="kpi-value">{pi_display}</div><div class="kpi-sub">bbl/d/psi • {pi_source}</div></div>', unsafe_allow_html=True)
 with c4:
-    st.markdown(f'<div class="kpi-card"><div class="kpi-label">Pr / Pwf</div><div class="kpi-value">{pr_val} / {pwf_val}</div><div class="kpi-sub">psi</div></div>', unsafe_allow_html=True)
+    st.markdown(f'<div class="kpi-card"><div class="kpi-label">Q Test</div><div class="kpi-value">{q_test}</div><div class="kpi-sub">bbl/d</div></div>', unsafe_allow_html=True)
 with c5:
+    st.markdown(f'<div class="kpi-card"><div class="kpi-label">Pr / Pwf</div><div class="kpi-value">{pr_val} / {pwf_val}</div><div class="kpi-sub">psi</div></div>', unsafe_allow_html=True)
+with c6:
     st.markdown(f'<div class="kpi-card"><div class="kpi-label">Water Cut</div><div class="kpi-value">{wc_val} %</div><div class="kpi-sub">WC</div></div>', unsafe_allow_html=True)
 if str(pi_val) in ["-", "None", ""] or str(q_test) in ["-", "None", ""]:
-    st.warning("Well data is incomplete. Upload Excel file or select a well from the sidebar, or use Single Mode in each app.")
+    st.warning("WARN: INCOMPLETE WELL DATA")
 else:
-    st.success(f"Connected: Well = {active} | Mode = {mode_chain} | PI = {pi_display} ({pi_source}) | Q_test = {q_test}")
+    st.success(f"Connected: Well = {active} | Type = {well_type} | Mode = {mode_chain} | PI = {pi_display} ({pi_source}) | Q_test = {q_test}")
 st.markdown("### Choose Module")
 st.caption("Each app uses Common Well Inputs + its own App-Specific Inputs. Select from the left sidebar or the cards below.")
 r1c1, r1c2, r1c3 = st.columns(3)
