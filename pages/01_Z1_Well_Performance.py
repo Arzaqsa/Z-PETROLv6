@@ -23,7 +23,7 @@ Q_test = _f("Q_test", 0)
 Pwf_test = _f("Pwf_test", GW.get("Pwf", Pr * 0.66))
 GOR = _f("GOR", 800); API = _f("API", 35)
 WC = _f("WC", 20); Depth = _f("Depth", 8000)
-THP = _f("THP", 0)
+THP = _f("THP", _f("Pwh", 0))
 field = str(GW.get("field", "Alif"))
 well_key = f"{field}|{active}"
 T_res = _pos("T_F", 180)
@@ -223,11 +223,20 @@ fig.add_trace(go.Scatter(x=q_arr, y=pwf_arr, mode="lines", name="IPR Used", line
 fig.add_trace(go.Scatter(x=q_darcy_arr, y=pwf_arr, mode="lines", name="IPR Reference", line=dict(color="#10B981", width=2, dash="dash")))
 if Q_test > 0:
     fig.add_trace(go.Scatter(x=[Q_test], y=[Pwf_test], mode="markers", name="Test Point", marker=dict(color="#EF4444", size=12, symbol="diamond")))
-fig.add_trace(go.Scatter(x=[AOF], y=[0], mode="markers", name=f"AOF {AOF:.0f}", marker=dict(color="#F97316", size=10)))
 fig.add_hline(y=Pr, line_dash="dot", line_color="grey", annotation_text=f"Pr {Pr:.0f}")
 if well_type != "GAS":
     fig.add_hline(y=Pb, line_dash="dot", line_color="orange", annotation_text=f"Pb {Pb:.0f}")
-fig.update_layout(title=f"IPR - {active} | {well_type} | {model_name}", xaxis_title=f"Q ({q_unit})", yaxis_title="Pwf (psi)", template="plotly_white", height=450, legend=dict(orientation="h", y=-0.15), yaxis=dict(autorange="reversed", range=[Pr, 0]))
+# General axis limits for ANY well: zoom to operating region,
+# 1.4x the larger of test rate and Qb, never beyond AOF.
+# AOF marker only shown if it falls inside the zoomed range.
+x_ref = max(Q_test, Q_at_Pwf, Qb)
+x_max = x_ref * 1.4 if x_ref > 0 else (AOF if AOF > 0 else 1.0)
+if AOF > 0:
+    x_max = min(x_max, AOF)
+if 0 < AOF <= x_max:
+    fig.add_trace(go.Scatter(x=[AOF], y=[0], mode="markers", name=f"AOF {AOF:.0f}", marker=dict(color="#F97316", size=10)))
+fig.update_layout(title=f"IPR - {active} | {well_type} | {model_name}", xaxis_title=f"Q ({q_unit})", yaxis_title="Pwf (psi)", template="plotly_white", height=450, legend=dict(orientation="h", y=-0.15),
+                  xaxis=dict(range=[0, x_max]), yaxis=dict(range=[0, Pr * 1.05]))
 st.plotly_chart(fig, use_container_width=True)
 st.markdown('<div class="sec-title">IPR TABLE</div>', unsafe_allow_html=True)
 df = pd.DataFrame({"Pwf (psi)": np.round(pwf_arr, 0), f"Q Used ({q_unit})": np.round(q_arr, 0), f"Q Reference ({q_unit})": np.round(q_darcy_arr, 0)})
@@ -236,5 +245,6 @@ df_report = pd.DataFrame({f"Q ({q_unit})": np.round(q_arr, 0), "Pwf (psi)": np.r
 results = {"Well_Type": well_type, "Model": model_name, "Alerts": " | ".join(alerts), "PI_Darcy": float(PI_darcy), "PI_Used": float(PI_used), "C_gas": float(C_gas), "n_gas": float(n_gas), "Skin_Tuned": float(S_tuned), "AOF": float(AOF), "Qb": float(Qb), "Q_at_Pwf_test": float(Q_at_Pwf), "Q_test": float(Q_test), "Gap_Pct": float(err_pct), "Efficiency": float(eff), "Regime": flow_regime, "Tuning_Status": tune_status, "Bo_at_Pwf": float(pvt_test["Bo"]), "mu_at_Pwf": float(pvt_test["mu_o"]), "Rs_at_Pwf": float(Rs), "Z_at_Pwf": float(Zf), "T_res": float(T_res)}
 GW_report = dict(GW)
 GW_report["Pwf"] = float(Pwf_test)
+GW_report["THP"] = float(THP)
 download_report(active, "Z1", GW_report, results, df_report)
-st.caption("© 2026 Eng. Arzaq Al-Tairy | Z1 v9.2 | Z-PETROL")
+st.caption("© 2026 Eng. Arzaq Al-Tairy | Z1 v9.3 | Z-PETROL")
