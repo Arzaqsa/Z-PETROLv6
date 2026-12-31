@@ -8,6 +8,7 @@
 # 5. PIP uses real SG_mix gradient, NOT 0.35 fixed.
 # 6. TDH: No friction cap. Motor Eff applied ONCE.
 # 7. Pump curve normalized /0.55, Head @ BEP = Head_per_Stage @ BEP exactly.
+# 8. Blind run (Q_test=0): untuned PI from file, tuned Chain PI ignored.
 import streamlit as st
 import numpy as np
 import pandas as pd
@@ -29,7 +30,10 @@ def _pos(key, default):
     v = _f(key, default)
     return float(v if v > 0 else default)
 Pr = _f("Pr", 3200); Pb = _f("Pb", 2500)
-Q_test = _f("Q_test", 0); Pwf_test = _f("Pwf_test", GW.get("Pwf", Pr * 0.66))
+Q_test = _f("Q_test", 0)
+# FIX: no invented Pwf. Zero = no test point (blind run).
+Pwf_test = _f("Pwf_test", 0)
+has_test = Q_test > 0 and Pwf_test > 0
 GOR = _f("GOR", 800); API = _f("API", 35)
 WC = _f("WC", 20); Depth = _f("Depth", 8000)
 Tubing_ID_GW = _pos("Tubing_ID", 2.875)
@@ -42,25 +46,34 @@ has_error = any(l == "ERROR" for l, _ in errs)
 
 chain_pi = get_chain_pi(well_key=well_key)
 chain_ok = st.session_state.get("chain_well_key") == well_key
-if chain_pi is not None and chain_pi > 0:
+# FIX: tuned Chain PI only when a test point is present.
+if has_test and chain_pi is not None and chain_pi > 0:
     PI_used = float(chain_pi)
     PI_source = "Z1 Tuned"
+    S_tuned = float(st.session_state.get("chain_S_tuned", GW.get("S", 5.0))) if chain_ok else _f("S", 5.0)
+elif not has_test:
+    PI_used = _f("PI_manual", _f("PI", 0.8))
+    PI_source = "Blind - Darcy PI from file"
+    S_tuned = _f("S", 5.0)
 else:
     PI_used = _f("PI_manual", _f("PI", 0.8))
     PI_source = "GW Manual (Z1 NOT run)"
-S_tuned = float(st.session_state.get("chain_S_tuned", GW.get("S", 5.0))) if chain_ok else _f("S", 5.0)
+    S_tuned = _f("S", 5.0)
 model_name = get_model_recommendation(Pr, Pb)
 
-Q_nodal_raw = st.session_state.get("chain_Q_nodal", None) if chain_ok else None
+# FIX: use chain Q_nodal only if it was computed in the same mode
+# (tuned nodal must not leak into a blind design, and vice versa).
+chain_mode_ok = chain_ok and st.session_state.get("chain_nodal_has_test", has_test) == has_test
+Q_nodal_raw = st.session_state.get("chain_Q_nodal", None) if chain_mode_ok else None
 Q_nodal = float(Q_nodal_raw) if Q_nodal_raw is not None else float(Q_test)
-Pwf_nodal = float(st.session_state.get("chain_Pwf_nodal", Pwf_test)) if chain_ok else float(Pwf_test)
+Pwf_nodal = float(st.session_state.get("chain_Pwf_nodal", Pwf_test)) if chain_mode_ok else float(Pwf_test)
 
 if Q_nodal > 50:
     Q_default = float(Q_nodal)
     Q_source = f"From ZPro Nodal ({Q_nodal:.0f}) - Well flows"
 else:
     Q_default = float(Q_test) if Q_test > 0 else 1200.0
-    Q_source = f"From Q_test ({Q_default:.0f}) - Well DEAD naturally, ESP will lift it"
+    Q_source = f"From Q_test ({Q_default:.0f}) - Well DEAD naturally, ESP will lift it" if Q_test > 0 else "Default 1200 - No test / no nodal, enter your target"
 
 def _kpi(label, value, sub):
     return f"<div style='background:white; border:1px solid #E2E8F0; border-radius:12px; padding:14px 16px; margin-bottom:10px; box-shadow:0 1px 3px rgba(15,23,42,0.06);'><div style='font-size:11px; letter-spacing:1px; color:#1E3A8A; font-weight:700; text-transform:uppercase;'>{label}</div><div style='font-size:28px; font-weight:800; color:#0F172A; margin:6px 0 2px 0; line-height:1.1;'>{value}</div><div style='font-size:12px; color:#64748B;'>{sub}</div></div>"
@@ -73,7 +86,7 @@ st.markdown(f"""
   <div style="display:flex; justify-content:space-between; align-items:center;">
     <div>
       <h1 style="margin:0; font-size:28px;">ZESP - ESP Design</h1>
-      <p style="margin:6px 0 0 0; opacity:0.85; font-size:14px;">Well: {active} | Field: {field} | PI from Z1: {PI_used:.3f} | Q Nodal: {Q_nodal:.0f} bpd</p>
+      <p style="margin:6px 0 0 0; opacity:0.85; font-size:14px;">Well: {active} | Field: {field} | PI Used: {PI_used:.3f} | Q Nodal: {Q_nodal:.0f} bpd</p>
     </div>
     <div style="text-align:right; font-size:13px; opacity:0.9;">
       <div>Z-PETROL v9</div>
@@ -100,7 +113,7 @@ if PI_source.startswith("GW Manual"):
     st.warning("Z1 not run for this well. PI is Manual. Run Z1 first for tuned PI.")
 
 fw = max(0.0, min(1.0, WC / 100.0))
-_esp_sig = (well_key, THP_GW, Tubing_ID_GW, round(Q_default), Depth)
+_esp_sig = (well_key, THP_GW, Tubing_ID_GW, round(Q_default), Depth, has_test)
 if st.session_state.get("esp_sig") != _esp_sig:
     st.session_state["esp_sig"] = _esp_sig
     st.session_state["esp_Q"] = float(Q_default)
