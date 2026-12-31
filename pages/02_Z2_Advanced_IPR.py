@@ -221,6 +221,8 @@ st.session_state["chain_Q_nodal"] = float(Q_nodal)
 st.session_state["chain_Pwf_nodal"] = float(Pwf_nodal)
 st.session_state["chain_VLP_Pwh"] = float(pwh_input)
 st.session_state["chain_well_key"] = well_key
+# FIX: tag nodal result so ZESP knows if it came from a blind run
+st.session_state["chain_nodal_has_test"] = bool(has_test)
 q_unit = "Mscf/d" if well_type == "GAS" else "bpd"
 c1, c2, c3, c4 = st.columns(4)
 with c1:
