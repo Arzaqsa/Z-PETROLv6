@@ -6,7 +6,7 @@ import plotly.graph_objects as go
 import sys, os
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from core_physics import darcy_pi, vogel_q, vogel_aof, tune_skin, pvt_at, validate_well_inputs, get_model_recommendation
-from utils import check_password, sidebar_global_well, set_chain_pi, get_chain_pi, download_report
+from utils import check_password, sidebar_global_well, set_chain_pi, download_report
 st.set_page_config(page_title="Z1 - Well Performance | Z-PETROL v9", layout="wide", page_icon="🛢️")
 if not check_password():
     st.stop()
@@ -20,7 +20,8 @@ def _pos(key, default):
 Pr = _f("Pr", 3200); Pb = _f("Pb", 2500)
 kh = _f("kh", 1500); S_orig = _f("S", 5.0)
 Q_test = _f("Q_test", 0)
-Pwf_test = _f("Pwf_test", GW.get("Pwf", Pr * 0.66))
+# FIX: no invented Pwf. Missing/zero test = 0 = no test point.
+Pwf_test = _f("Pwf_test", 0)
 GOR = _f("GOR", 800); API = _f("API", 35)
 WC = _f("WC", 20); Depth = _f("Depth", 8000)
 THP = _f("THP", _f("Pwh", 0))
@@ -29,6 +30,7 @@ well_key = f"{field}|{active}"
 T_res = _pos("T_F", 180)
 gas_gravity = _pos("gas_gravity", 0.75)
 re_rw = _f("re_rw", 2000) if _f("re_rw", 2000) > 1 else 2000.0
+has_test = Q_test > 0 and Pwf_test > 0
 
 # --- Well type classification ---
 if GOR < 2000:
@@ -51,13 +53,15 @@ if WC > 80:
 if well_type != "GAS":
     if Pb > Pr:
         alerts.append("WARN: Pb > Pr - SATURATED RESERVOIR")
-    elif Pwf_test < Pb:
+    elif has_test and Pwf_test < Pb:
         alerts.append("WARN: Pwf < Pb - TWO-PHASE FLOW")
-    else:
+    elif has_test:
         alerts.append("INFO: UNDERSATURATED - SINGLE PHASE")
-if THP > 0 and THP >= Pwf_test:
+# FIX: only compare THP to Pwf when a test point exists.
+# Blind run Pwf_test=0 must not trigger ERROR / st.stop().
+if has_test and THP > 0 and THP >= Pwf_test:
     alerts.append("ERROR: THP >= Pwf")
-if Q_test <= 0:
+if not has_test:
     alerts.append("WARN: NO TEST POINT - UNCALIBRATED")
 
 errs = validate_well_inputs(Pr, Pb, Q_test, Pwf_test, GOR, API, WC, Depth)
@@ -111,7 +115,7 @@ with st.sidebar:
     st.caption(f"Q_test (Measured) = {Q_test:.0f} - Never overwritten")
     st.caption(f"Pwf_test = {Pwf_test:.0f} psi")
     use_tuning = st.checkbox("Tune by Skin to Q_test (PROSPER)", value=True, key="z1_tune")
-    st.caption("OFF = Blind: use Chain PI of this well, no recalibration.")
+    st.caption("OFF = Blind: use untuned Darcy PI (kh, Skin orig). Chain PI is NOT used.")
     use_lab_pvt = st.checkbox("Use Lab PVT (Bo / mu Manual)", value=False, key=f"z1_lab_pvt_{well_key}", help="OFF = Vasquez-Beggs calibrated to Pb. ON = Bo/mu from Global Well Advanced.")
     n_gas = st.number_input("Gas exponent n", 0.5, 1.0, 0.85, 0.01, key="z1_n_gas") if well_type == "GAS" else 0.85
     st.caption("By Arzaq Altairy")
@@ -122,7 +126,8 @@ if well_type == "GAS":
 else:
     P_pvt = Pb if Pr > Pb else Pr
     pvt = pvt_at(P_pvt, T_res, API, gas_gravity, GOR, Pb=Pb)
-    pvt_test = pvt_at(Pwf_test, T_res, API, gas_gravity, GOR, Pb=Pb)
+    # PVT at test point only if it exists, else at Pb/Pr reference
+    pvt_test = pvt_at(Pwf_test if has_test else P_pvt, T_res, API, gas_gravity, GOR, Pb=Pb)
     Rs, Zf = pvt_test["Rs"], pvt_test["Z"]
     with st.sidebar:
         if use_lab_pvt:
@@ -133,11 +138,10 @@ else:
             st.caption(f"Vasquez-Beggs at {P_pvt:.0f} psi: Bo={Bo:.3f} | mu_o={mu_o:.2f}")
 
 PI_darcy = darcy_pi(kh, Bo, mu_o, re_rw, S_orig) if well_type != "GAS" else 0.0
-chain_pi = get_chain_pi(well_key=well_key)
 C_gas = 0.0
 if well_type == "GAS":
-    denom = max(Pr**2 - Pwf_test**2, 1.0)
-    if use_tuning and Q_test > 0:
+    denom = max(Pr**2 - Pwf_test**2, 1.0) if has_test else max(Pr**2, 1.0)
+    if use_tuning and has_test:
         C_gas = Q_test / (denom ** n_gas)
         tune_status = "TUNED_BY_SKIN"
     else:
@@ -145,27 +149,22 @@ if well_type == "GAS":
         tune_status = "NO_TUNING_DARCY"
     PI_used, S_tuned = 0.0, S_orig
     AOF = C_gas * (Pr**2) ** n_gas
-    Q_at_Pwf = C_gas * denom ** n_gas
+    Q_at_Pwf = C_gas * denom ** n_gas if has_test else 0.0
     Qb = 0.0
     flow_regime = "Backpressure - Gas"
-elif use_tuning and Q_test > 0:
+elif use_tuning and has_test:
+    # Calibration path - unchanged: tune Skin to the measured test point
     PI_used, S_tuned, tune_status = tune_skin(Pr, Pb, kh, Bo, mu_o, re_rw, S_orig, Q_test, Pwf_test)
     AOF = vogel_aof(Pr, Pb, PI_used)
     Q_at_Pwf = vogel_q(Pr, Pb, PI_used, Pwf_test)
     Qb = PI_used * (Pr - Pb) if Pr > Pb else 0.0
     flow_regime = "Darcy + Vogel (Composite) - Undersaturated" if Pr > Pb else "Pure Vogel - Saturated"
-elif chain_pi is not None and chain_pi > 0:
-    PI_used = float(chain_pi)
-    S_tuned = kh / (141.2 * Bo * mu_o * PI_used) - math.log(re_rw) + 0.75 if re_rw > 1 else S_orig
-    tune_status = "CHAIN_PI_BLIND"
-    AOF = vogel_aof(Pr, Pb, PI_used)
-    Q_at_Pwf = vogel_q(Pr, Pb, PI_used, Pwf_test)
-    Qb = PI_used * (Pr - Pb) if Pr > Pb else 0.0
-    flow_regime = "Darcy + Vogel (Composite) - Undersaturated" if Pr > Pb else "Pure Vogel - Saturated"
 else:
+    # FIX: Blind / Tuning OFF / No test -> untuned Darcy only.
+    # Chain PI branch removed: it leaked the tuned PI into blind runs.
     PI_used, S_tuned, tune_status = PI_darcy, S_orig, "NO_TUNING_DARCY"
     AOF = vogel_aof(Pr, Pb, PI_used)
-    Q_at_Pwf = vogel_q(Pr, Pb, PI_used, Pwf_test)
+    Q_at_Pwf = vogel_q(Pr, Pb, PI_used, Pwf_test) if has_test else 0.0
     Qb = PI_used * (Pr - Pb) if Pr > Pb else 0.0
     flow_regime = "Darcy + Vogel (Composite) - Undersaturated" if Pr > Pb else "Pure Vogel - Saturated"
 
@@ -173,10 +172,10 @@ if well_type != "GAS" and not (-5 <= S_tuned <= 50):
     st.warning("WARN: SKIN OUT OF RANGE")
 elif well_type != "GAS" and S_tuned < -2:
     st.warning("WARN: NEGATIVE SKIN - CHECK kh/Q_test")
-tune_status_display = {"TUNED_BY_SKIN": "Tuned to Q_test", "NO_TUNING_DARCY": "No Tuning - Darcy", "CHAIN_PI_BLIND": "Chain PI - Blind, No Tuning", "NO_TEST": "No Test"}.get(str(tune_status), str(tune_status))
+tune_status_display = {"TUNED_BY_SKIN": "Tuned to Q_test", "NO_TUNING_DARCY": "No Tuning - Darcy (Blind)", "NO_TEST": "No Test"}.get(str(tune_status), str(tune_status))
 eff = (Q_test / AOF * 100.0) if AOF > 0 else 0.0
 err_pct = abs(Q_at_Pwf - Q_test) / Q_test * 100.0 if Q_test > 0 else 0.0
-tuning_ok = use_tuning and Q_test > 0 and abs(Q_at_Pwf - Q_test) <= 1
+tuning_ok = use_tuning and has_test and abs(Q_at_Pwf - Q_test) <= 1
 if tuning_ok and well_type != "GAS" and PI_used > 0:
     set_chain_pi(float(PI_used), source="Z1", well_key=well_key)
     st.session_state["chain_S_tuned"] = float(S_tuned)
@@ -208,7 +207,7 @@ with c3:
 with c4:
     st.markdown(f'<div class="kpi-card"><div class="kpi-label">AOF</div><div class="kpi-value">{AOF:,.0f}</div><div class="kpi-sub">{q_unit} • Q at Pwf=0</div></div>', unsafe_allow_html=True)
 st.caption(f"Q at Pwf_test = {Q_at_Pwf:.0f} {q_unit} vs Q_test = {Q_test:.0f} {q_unit} | Error = {err_pct:.1f}% | Bo={pvt_test['Bo']:.3f} | mu={pvt_test['mu_o']:.3f} cp | Rs={Rs:.0f} | Z={Zf:.3f}")
-if use_tuning and Q_test > 0 and not tuning_ok:
+if use_tuning and has_test and not tuning_ok:
     st.error("ERROR: TUNING FAILED - Q_model != Q_test. NOT SAVED TO CHAIN.")
 st.markdown('<div class="sec-title">IPR CURVE</div>', unsafe_allow_html=True)
 pwf_arr = np.linspace(0, Pr, 50)
@@ -221,14 +220,11 @@ else:
 fig = go.Figure()
 fig.add_trace(go.Scatter(x=q_arr, y=pwf_arr, mode="lines", name="IPR Used", line=dict(color="#1E3A8A", width=3)))
 fig.add_trace(go.Scatter(x=q_darcy_arr, y=pwf_arr, mode="lines", name="IPR Reference", line=dict(color="#10B981", width=2, dash="dash")))
-if Q_test > 0:
+if has_test:
     fig.add_trace(go.Scatter(x=[Q_test], y=[Pwf_test], mode="markers", name="Test Point", marker=dict(color="#EF4444", size=12, symbol="diamond")))
 fig.add_hline(y=Pr, line_dash="dot", line_color="grey", annotation_text=f"Pr {Pr:.0f}")
 if well_type != "GAS":
     fig.add_hline(y=Pb, line_dash="dot", line_color="orange", annotation_text=f"Pb {Pb:.0f}")
-# General axis limits for ANY well: zoom to operating region,
-# 1.4x the larger of test rate and Qb, never beyond AOF.
-# AOF marker only shown if it falls inside the zoomed range.
 x_ref = max(Q_test, Q_at_Pwf, Qb)
 x_max = x_ref * 1.4 if x_ref > 0 else (AOF if AOF > 0 else 1.0)
 if AOF > 0:
