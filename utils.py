@@ -325,7 +325,7 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
     _skin_live = _find(["skintuned", "skintunedz1", "skinlive", "skin"])
     PVT_KEYS = {"bo", "boatpwf", "boatpwftest", "boatpip", "muo", "muoatpwf", "muoatpwftest", "mu", "muatpwf", "muatpip", "rs", "rsatpwf", "rsatpwftest", "rsatpip", "z", "zatpwf", "zatpwftest", "zatpip", "zfactor", "bg", "boatpwflive", "muoatpwflive"}
     DIAG_KEYS = {"status", "severity", "diagnosis", "action", "recommendation", "gashandling", "anomaly"}
-    DROP_KEYS = {"rerw", "regime", "welltype", "cgas", "ngas", "qatpwftest", "qtestbpd", "qtest", "qtestlibrarybpd", "qnodalfromzpro", "qnodalfromzprobpd", "tres", "tresf", "model"}
+    DROP_KEYS = {"alerts", "rerw", "regime", "welltype", "cgas", "ngas", "qatpwftest", "qtestbpd", "qtest", "qtestlibrarybpd", "qnodalfromzpro", "qnodalfromzprobpd", "tres", "tresf", "model"}
     DROP_IF_ZERO = {"gfrscfstb", "gasflaredmscfd", "wcnewcalcpct"}
     pvt_items, result_items, diag_items = [], [], {}
     _seen = set()
@@ -381,6 +381,10 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
             t = v.strip()
             if t.upper() == "TUNED_BY_SKIN":
                 return "Tuned by Skin"
+            if "WARN_S_TUNED" in t:
+                return "Tuned by Skin - Check kh/Test"
+            if t.startswith("INFO:"):
+                return t.replace("INFO:", "").strip().title()
             if "Darcy + Vogel (Composite)" in t and len(t) > 80:
                 return "Darcy + Vogel (Composite)"
             if t.lower().startswith("two-phase"):
@@ -465,8 +469,6 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
                 all_y = [y for _, _, ys in series for y in ys] + ([op[1]] if op else []) + ([pt] if pt else [])
                 if all_x and all_y and max(all_x) > 0 and max(all_y) > 0:
                     W, H, L, R, T, B = 620, (175 if diag_items else 215), 50, 10, 18, 28
-                    # General x-zoom: 1.4x operating/test rate if known,
-                    # otherwise full curve. Never a fixed number.
                     ref_x = max([v for v in [qt, op[0] if op else None] if v] or [0])
                     raw_xmax = ref_x * 1.4 if ref_x > 0 else max(all_x)
                     step = 10 ** _math.floor(_math.log10(raw_xmax)) / 2.0 if raw_xmax > 0 else 500.0
@@ -475,7 +477,6 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
                     def X(x):
                         return L + (x / xmax) * (W - L - R)
                     def Y(y):
-                        # Normal axis for every page: value increases upward
                         return (H - B) - (y / ymax) * (H - T - B)
                     COLORS = ["#1E3A8A", "#DC2626", "#059669", "#D97706"]
                     polylines, legend = "", ""
@@ -510,7 +511,8 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
                         vv, yy = (i / 4.0) * ymax, Y((i / 4.0) * ymax)
                         grid += f'<line x1="{L}" y1="{yy:.1f}" x2="{W-R}" y2="{yy:.1f}" stroke="#E2E8F0" /><text x="{L-6}" y="{yy+3:.1f}" font-size="9" fill="#64748B" text-anchor="end">{vv:,.0f}</text>'
                         vv, xx = (i / 4.0) * xmax, X((i / 4.0) * xmax)
-                        grid += f'<line x1="{xx:.1f}" y1="{T}" x2="{xx:.1f}" y2="{H-B}" stroke="#E2E8F0" /><text x="{xx:.1f}" y="{H-B+14}" font-size="9" fill="#64748B" text-anchor="middle">{vv:,.0f}</text>'
+                        _anchor = "end" if i == 4 else "middle"
+                        grid += f'<line x1="{xx:.1f}" y1="{T}" x2="{xx:.1f}" y2="{H-B}" stroke="#E2E8F0" /><text x="{xx:.1f}" y="{H-B+14}" font-size="9" fill="#64748B" text-anchor="{_anchor}">{vv:,.0f}</text>'
                     title = "ESP - Pump Curve - Head vs Rate" if is_zesp else "FieldSense - Live vs Vogel" if "fieldsense" in pn else "Nodal - IPR vs VLP" if ("z2" in pn or "zpro" in pn) else "Inflow Performance Relationship - IPR"
                     chart_html = f'<div class="sec-title">3. CHART</div><div style="text-align:center; font-size:11px; font-weight:700; margin:4px 0 2px 0;">{title}</div><div style="font-size:9px; margin-bottom:2px;">{legend}</div><svg viewBox="0 0 {W} {H}" style="width:100%; height:auto; background:white;"><rect x="{L}" y="{T}" width="{W-L-R}" height="{H-T-B}" fill="none" stroke="#0F172A" />{grid}{polylines}{pb_line}{tdh_line}{test_dot}{op_dot}<text x="{W/2}" y="{H-4}" text-anchor="middle" font-size="10">Flow Rate Q (STB/Day)</text><text x="10" y="{H/2}" text-anchor="middle" font-size="10" transform="rotate(-90 10 {H/2})">{"Head (ft)" if is_zesp else "Pressure (psi)"}</text></svg>'
     except Exception:
