@@ -23,11 +23,16 @@ def validate_well_inputs(Pr, Pb, Q_test, Pwf_test, GOR, API, WC, Depth):
         msgs.append(("ERROR", "Pb must be > 0 psi"))
     if Q_test is not None and Q_test < 0:
         msgs.append(("ERROR", "Q_test cannot be negative"))
-    if Pwf_test is not None and Pr is not None:
-        if Pwf_test >= Pr:
+    # FIX: Q_test = 0 means NO test point (blind / untuned run).
+    # Pwf_test = 0 is valid then, it is not an error and must not
+    # be replaced by any default value.
+    if Q_test is not None and Q_test > 0:
+        if Pwf_test is None or Pwf_test <= 0:
+            msgs.append(("ERROR", "Pwf_test must be > 0 psi when Q_test > 0"))
+        elif Pr is not None and Pwf_test >= Pr:
             msgs.append(("ERROR", "Pwf_test must be < Pr. Otherwise Q_test should be 0."))
-        if Pwf_test <= 0:
-            msgs.append(("ERROR", "Pwf_test must be > 0 psi"))
+    elif Q_test == 0:
+        msgs.append(("OK", "No test point - Untuned Darcy PI will be used."))
     if Pr is not None and Pb is not None:
         if Pr < Pb:
             msgs.append(("WARNING", f"Pr ({Pr:.0f}) < Pb ({Pb:.0f}): Saturated reservoir - Pure Vogel. No Darcy segment."))
