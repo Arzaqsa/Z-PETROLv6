@@ -17,7 +17,10 @@ def _pos(key, default):
     v = _f(key, default)
     return float(v if v > 0 else default)
 Pr = _f("Pr", 3200); Pb = _f("Pb", 2500)
-Q_test = _f("Q_test", 0); Pwf_test = _f("Pwf_test", GW.get("Pwf", Pr * 0.66))
+Q_test = _f("Q_test", 0)
+# FIX: no invented Pwf. Zero = no test point (blind run).
+Pwf_test = _f("Pwf_test", 0)
+has_test = Q_test > 0 and Pwf_test > 0
 GOR = _f("GOR", 800); API = _f("API", 35)
 WC = _f("WC", 20); Depth = _f("Depth", 8000)
 field = str(GW.get("field", "Alif"))
@@ -30,9 +33,15 @@ MD_ft = _pos("MD", Depth)
 errs = validate_well_inputs(Pr, Pb, Q_test, Pwf_test, GOR, API, WC, Depth)
 has_error = any(l == "ERROR" for l, _ in errs)
 chain_pi = get_chain_pi(well_key=well_key)
-if chain_pi is not None and chain_pi > 0:
+# FIX: tuned Chain PI only when a test point is present.
+# Blind run uses untuned PI from the well file.
+if has_test and chain_pi is not None and chain_pi > 0:
     PI_used, PI_source, PI_source_display = float(chain_pi), "Z1 Tuned", "Z1 Tuned"
     S_tuned = float(st.session_state.get("chain_S_tuned", GW.get("S", 5.0))) if st.session_state.get("chain_well_key") == well_key else _f("S", 5.0)
+elif not has_test:
+    PI_used = _f("PI_manual", _f("PI", 0.8))
+    PI_source, PI_source_display = "Blind - Darcy PI from file", "Blind - Untuned PI"
+    S_tuned = _f("S", 5.0)
 else:
     PI_used = _f("PI_manual", _f("PI", 0.8))
     PI_source, PI_source_display = "GW Manual (Z1 NOT run)", "Manual - Run Z1 First"
@@ -49,7 +58,7 @@ st.markdown(f"""
 </style>
 <div style="background: linear-gradient(135deg,#0F172A 0%,#1E3A8A 55%,#2563EB 100%); padding: 22px 28px; border-radius: 14px; color: white; margin-bottom: 14px;">
   <h1 style="margin:0; font-size: 28px;">ZPro - Nodal + Sensitivity</h1>
-  <p style="margin: 6px 0 0 0; opacity: 0.9; font-size: 14px;">Well: {active} &nbsp;|&nbsp; Field: {field} &nbsp;|&nbsp; PI from Z1: {PI_used:.3f} &nbsp;|&nbsp; S_tuned: {S_tuned:.2f}</p>
+  <p style="margin: 6px 0 0 0; opacity: 0.9; font-size: 14px;">Well: {active} &nbsp;|&nbsp; Field: {field} &nbsp;|&nbsp; PI Used: {PI_used:.3f} &nbsp;|&nbsp; Skin: {S_tuned:.2f}</p>
 </div>
 """, unsafe_allow_html=True)
 z2_txt = f"Z2 Q_nodal: {float(Q_nodal_Z2):.0f} bpd" if Q_nodal_Z2 is not None else "Z2 NOT run yet for this well"
@@ -107,9 +116,8 @@ def solve_nodal(pwh):
     return float(Q_grid[-1]), float(P_inflow[-1]), "VLP < IPR at all rates - Check Pwh / Tubing", Q_grid, P_inflow, P_vlp
 AOF = vogel_aof(Pr, Pb, PI_used)
 Q_nodal, Pwf_nodal, nodal_status, Q_grid, P_inflow, P_vlp_base = solve_nodal(pwh_input)
-P_vlp_test = float(vlp_at_q_oil(Q_test, pwh_input)) if Q_test > 0 else 0.0
-vlp_err_psi = P_vlp_test - Pwf_test if Q_test > 0 else 0.0
-# Display / report range: operating region, general for any well
+P_vlp_test = float(vlp_at_q_oil(Q_test, pwh_input)) if has_test else 0.0
+vlp_err_psi = P_vlp_test - Pwf_test if has_test else 0.0
 Q_disp_max = 1.6 * max(Q_nodal, Q_test)
 if Q_disp_max <= 0:
     Q_disp_max = AOF if AOF > 0 else 100.0
@@ -127,18 +135,23 @@ st.session_state["chain_Q_nodal"] = float(Q_nodal)
 st.session_state["chain_Pwf_nodal"] = float(Pwf_nodal)
 st.session_state["chain_VLP_Pwh"] = float(pwh_input)
 st.session_state["chain_well_key"] = well_key
+# FIX: tag nodal result so ZESP knows if it came from a blind run
+st.session_state["chain_nodal_has_test"] = bool(has_test)
 c1, c2, c3, c4 = st.columns(4)
 with c1:
-    st.markdown(f'<div class="kpi-card"><div class="kpi-label">PI (from Z1)</div><div class="kpi-value">{PI_used:.3f}</div><div class="kpi-sub">bpd/psi • {PI_source_display}</div></div>', unsafe_allow_html=True)
+    st.markdown(f'<div class="kpi-card"><div class="kpi-label">PI Used</div><div class="kpi-value">{PI_used:.3f}</div><div class="kpi-sub">bpd/psi • {PI_source_display}</div></div>', unsafe_allow_html=True)
 with c2:
     st.markdown(f'<div class="kpi-card"><div class="kpi-label">AOF</div><div class="kpi-value">{AOF:,.0f}</div><div class="kpi-sub">bpd oil • Vogel</div></div>', unsafe_allow_html=True)
 with c3:
     st.markdown(f'<div class="kpi-card"><div class="kpi-label">Q Nodal (Operating)</div><div class="kpi-value">{Q_nodal:,.0f}</div><div class="kpi-sub">bpd oil • IPR ∩ VLP</div></div>', unsafe_allow_html=True)
 with c4:
     st.markdown(f'<div class="kpi-card"><div class="kpi-label">Pwf Nodal</div><div class="kpi-value">{Pwf_nodal:.0f}</div><div class="kpi-sub">psi • Operating Point</div></div>', unsafe_allow_html=True)
-gap = Q_nodal - Q_test if Q_test > 0 else 0.0
-st.caption(f"Q_test={Q_test:.0f} @ {Pwf_test:.0f} psi | VLP at Q_test={P_vlp_test:.0f} psi (Error {vlp_err_psi:+.0f} psi) | Gap to Nodal: {gap:+.0f} bpd | Nodal: {nodal_status} | Tubing {tubing_id:.3f} in | Pwh {pwh_input:.0f} psi")
-if Q_test > 0 and abs(vlp_err_psi) > 100:
+gap = Q_nodal - Q_test if has_test else 0.0
+if has_test:
+    st.caption(f"Q_test={Q_test:.0f} @ {Pwf_test:.0f} psi | VLP at Q_test={P_vlp_test:.0f} psi (Error {vlp_err_psi:+.0f} psi) | Gap to Nodal: {gap:+.0f} bpd | Nodal: {nodal_status} | Tubing {tubing_id:.3f} in | Pwh {pwh_input:.0f} psi")
+else:
+    st.caption(f"No test point (Blind) | PI Source: {PI_source_display} | Nodal: {nodal_status} | Tubing {tubing_id:.3f} in | Pwh {pwh_input:.0f} psi")
+if has_test and abs(vlp_err_psi) > 100:
     st.warning(f"WARN: VLP DOES NOT MATCH TEST POINT ({vlp_err_psi:+.0f} psi) - CHECK THP AT TEST TIME / TUBING / GOR")
 if "NO FLOW" in nodal_status:
     st.warning("NO FLOW - VLP > IPR at all rates. Needs Artificial Lift. Go to ZESP / ZGasLift.")
@@ -157,7 +170,7 @@ for pwh_s in pwh_list:
     fig.add_trace(go.Scatter(x=Q_disp[1:], y=Pv[1:], mode="lines", name=f"VLP (Pwh={pwh_s}) - Sensitivity", line=dict(color="#9CA3AF", width=1, dash="dot")))
 if Q_nodal > 0:
     fig.add_trace(go.Scatter(x=[Q_nodal], y=[Pwf_nodal], mode="markers", name=f"Operating {Q_nodal:.0f} @ {Pwf_nodal:.0f}", marker=dict(color="#10B981", size=14, symbol="star")))
-if Q_test > 0:
+if has_test:
     fig.add_trace(go.Scatter(x=[Q_test], y=[Pwf_test], mode="markers", name="Test Point", marker=dict(color="#F97316", size=12, symbol="diamond")))
 fig.add_hline(y=Pr, line_dash="dot", line_color="grey", annotation_text=f"Pr {Pr:.0f}")
 fig.add_hline(y=Pb, line_dash="dot", line_color="orange", annotation_text=f"Pb {Pb:.0f}")
