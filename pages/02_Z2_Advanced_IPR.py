@@ -164,7 +164,9 @@ def vlp_at_q(q):
     return vlp_pwf_segmented(q_liq, pwh_input, Depth, T_res, API, gas_gravity, GOR, WC, tubing_id, MD_ft=MD_ft, Pb=Pb)
 
 AOF = C_gas * (Pr**2) ** n_gas if well_type == "GAS" else vogel_aof(Pr, Pb, PI_used)
-Q_grid = np.linspace(0, AOF * 1.05 if AOF > 0 else 100, 60)
+# Solve over full range, but VLP beyond Pr means no flow: cap the
+# search grid where VLP first exceeds Pr after the operating region.
+Q_grid = np.linspace(0, AOF if AOF > 0 else 100, 60)
 P_inflow = np.array([inflow_pwf(q) for q in Q_grid])
 P_vlp = np.array([vlp_at_q(q) for q in Q_grid])
 diff = P_inflow - P_vlp
@@ -189,6 +191,26 @@ elif np.all(diff < 0):
 else:
     Q_nodal, Pwf_nodal = float(Q_grid[-1]), float(P_inflow[-1])
     nodal_status = "NO INTERSECTION - CHECK THP/TUBING"
+# VLP check at the measured test point (same THP assumed)
+P_vlp_test = float(vlp_at_q(Q_test)) if Q_test > 0 else 0.0
+vlp_err_psi = P_vlp_test - Pwf_test if Q_test > 0 else 0.0
+# Display / report range: operating region only, general for any well.
+# 1.6x the larger of operating and test rate, never beyond AOF,
+# and drop points where VLP is far above Pr (no-flow region).
+Q_disp_max = 1.6 * max(Q_nodal, Q_test)
+if Q_disp_max <= 0:
+    Q_disp_max = AOF if AOF > 0 else 100.0
+if AOF > 0:
+    Q_disp_max = min(Q_disp_max, AOF)
+Q_disp = np.linspace(0, Q_disp_max, 50)
+P_in_disp = np.array([inflow_pwf(q) for q in Q_disp])
+P_vlp_disp = np.array([vlp_at_q(q) for q in Q_disp])
+_keep = P_vlp_disp <= Pr * 1.05
+if _keep.sum() >= 5:
+    # keep one point past the Pr crossing so the curve exits the top
+    _last = int(np.where(_keep)[0][-1])
+    _keep[:_last + 2] = True
+    Q_disp, P_in_disp, P_vlp_disp = Q_disp[_keep], P_in_disp[_keep], P_vlp_disp[_keep]
 st.session_state["chain_Q_nodal"] = float(Q_nodal)
 st.session_state["chain_Pwf_nodal"] = float(Pwf_nodal)
 st.session_state["chain_VLP_Pwh"] = float(pwh_input)
@@ -205,7 +227,9 @@ with c3:
     st.markdown(f'<div class="kpi-card"><div class="kpi-label">Q Nodal (Operating)</div><div class="kpi-value">{Q_nodal:,.0f}</div><div class="kpi-sub">{q_unit} • IPR ∩ VLP</div></div>', unsafe_allow_html=True)
 with c4:
     st.markdown(f'<div class="kpi-card"><div class="kpi-label">Pwf Nodal</div><div class="kpi-value">{Pwf_nodal:.0f}</div><div class="kpi-sub">psi • Operating Point</div></div>', unsafe_allow_html=True)
-st.caption(f"Nodal: {nodal_status} | Q_test={Q_test:.0f} @ Pwf_test={Pwf_test:.0f} | Tubing {tubing_id:.3f} in | THP {pwh_input:.0f} psi")
+st.caption(f"Nodal: {nodal_status} | Q_test={Q_test:.0f} @ Pwf_test={Pwf_test:.0f} | VLP at Q_test={P_vlp_test:.0f} psi (Error {vlp_err_psi:+.0f} psi) | Tubing {tubing_id:.3f} in | THP {pwh_input:.0f} psi")
+if Q_test > 0 and abs(vlp_err_psi) > 100:
+    st.warning(f"WARN: VLP DOES NOT MATCH TEST POINT ({vlp_err_psi:+.0f} psi) - CHECK THP AT TEST TIME / TUBING / GOR")
 if Q_test > 0 and Q_nodal > 0:
     _dev = abs(Q_nodal - Q_test) / max(Q_test, 1) * 100
     if _dev > 25:
@@ -218,8 +242,8 @@ elif nodal_status != "SOLVED":
     st.warning(f"WARN: {nodal_status}")
 st.markdown('<div class="sec-title">NODAL CURVE - IPR vs VLP</div>', unsafe_allow_html=True)
 fig = go.Figure()
-fig.add_trace(go.Scatter(x=Q_grid[1:], y=P_inflow[1:], mode="lines", name="IPR", line=dict(color="#1E3A8A", width=3)))
-fig.add_trace(go.Scatter(x=Q_grid[1:], y=P_vlp[1:], mode="lines", name=f"VLP (THP={pwh_input:.0f})", line=dict(color="#EF4444", width=3)))
+fig.add_trace(go.Scatter(x=Q_disp[1:], y=P_in_disp[1:], mode="lines", name="IPR", line=dict(color="#1E3A8A", width=3)))
+fig.add_trace(go.Scatter(x=Q_disp[1:], y=P_vlp_disp[1:], mode="lines", name=f"VLP (THP={pwh_input:.0f})", line=dict(color="#EF4444", width=3)))
 if Q_nodal > 0:
     fig.add_trace(go.Scatter(x=[Q_nodal], y=[Pwf_nodal], mode="markers", name=f"Operating {Q_nodal:.0f} @ {Pwf_nodal:.0f}", marker=dict(color="#10B981", size=14, symbol="star")))
 if Q_test > 0:
@@ -227,13 +251,16 @@ if Q_test > 0:
 fig.add_hline(y=Pr, line_dash="dot", line_color="grey", annotation_text=f"Pr {Pr:.0f}")
 if well_type != "GAS":
     fig.add_hline(y=Pb, line_dash="dot", line_color="orange", annotation_text=f"Pb {Pb:.0f}")
-fig.update_layout(title=f"Nodal - {active} | {well_type} | IPR vs VLP", xaxis_title=f"Q ({q_unit})", yaxis_title="Pwf (psi)", template="plotly_white", height=480, legend=dict(orientation="h", y=-0.15), yaxis=dict(autorange="reversed", range=[max(P_vlp.max(), Pr), 0]))
+fig.update_layout(title=f"Nodal - {active} | {well_type} | IPR vs VLP", xaxis_title=f"Q ({q_unit})", yaxis_title="Pwf (psi)", template="plotly_white", height=480, legend=dict(orientation="h", y=-0.15),
+                  xaxis=dict(range=[0, float(Q_disp.max()) if len(Q_disp) else Q_disp_max]),
+                  yaxis=dict(range=[0, Pr * 1.1]))
 st.plotly_chart(fig, use_container_width=True)
 st.markdown('<div class="sec-title">NODAL TABLE</div>', unsafe_allow_html=True)
-df = pd.DataFrame({f"Q ({q_unit})": np.round(Q_grid, 0), "P_Inflow (psi)": np.round(P_inflow, 0), "P_VLP (psi)": np.round(P_vlp, 0)})
+df = pd.DataFrame({f"Q ({q_unit})": np.round(Q_disp, 0), "P_Inflow (psi)": np.round(P_in_disp, 0), "P_VLP (psi)": np.round(P_vlp_disp, 0)})
 st.dataframe(df.iloc[::3], use_container_width=True, hide_index=True)
-results = {"Well_Type": well_type, "Model": model_name, "Alerts": " | ".join(alerts), "PI_from_Z1": float(PI_used), "C_gas": float(C_gas), "n_gas": float(n_gas), "PI_Source": PI_source, "Skin_Tuned": float(S_tuned), "AOF": float(AOF), "Q_Nodal": float(Q_nodal), "Pwf_Nodal": float(Pwf_nodal), "Nodal_Status": nodal_status, "Tubing_ID": float(tubing_id), "Pwh_THP": float(pwh_input), "T_res": float(T_res)}
+results = {"Well_Type": well_type, "Model": model_name, "Alerts": " | ".join(alerts), "PI_from_Z1": float(PI_used), "C_gas": float(C_gas), "n_gas": float(n_gas), "PI_Source": PI_source, "Skin_Tuned": float(S_tuned), "AOF": float(AOF), "Q_Nodal": float(Q_nodal), "Pwf_Nodal": float(Pwf_nodal), "Nodal_Status": nodal_status, "VLP_at_Qtest_psi": float(P_vlp_test), "VLP_Error_psi": float(vlp_err_psi), "Tubing_ID": float(tubing_id), "Pwh_THP": float(pwh_input), "T_res": float(T_res)}
 GW_report = dict(GW)
 GW_report["Pwf"] = float(Pwf_test)
+GW_report["THP"] = float(pwh_input)
 download_report(active, "Z2", GW_report, results, df.iloc[1:].reset_index(drop=True))
-st.caption("© 2026 Eng. Arzaq Al-Tairy | Z2 v9.2 | Z-PETROL")
+st.caption("© 2026 Eng. Arzaq Al-Tairy | Z2 v9.3 | Z-PETROL")
