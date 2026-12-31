@@ -39,7 +39,7 @@ def check_password():
     pw = st.text_input("Password", type="password", key="login_pw", placeholder="Enter password", label_visibility="collapsed")
     c1, c2 = st.columns([1, 1])
     login = c1.button("Login →", type="primary", use_container_width=True, key="login_btn")
-    c2.markdown('<div style="font-size:12.5px; color:#94A3B8; padding-top:10px; text-align:right;">v9.3.0 • 2026</div>', unsafe_allow_html=True)
+    c2.markdown('<div style="font-size:12.5px; color:#94A3B8; padding-top:10px; text-align:right;">v9.4.0 • 2026</div>', unsafe_allow_html=True)
     st.markdown('<div style="text-align:center; margin-top:16px; font-size:12.5px; color:#94A3B8;">© 2026 Eng. Arzaq Al-Tairy | Ministry of Oil & Minerals<br/>Z1 → Z2 → ZPro → ZESP → WellMind → FieldSense</div>', unsafe_allow_html=True)
     if login:
         if pw == _get_password():
@@ -300,14 +300,13 @@ def sidebar_global_well():
         st.session_state["active_GW"] = GW
     return active, GW, mode_chain
 def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=None):
-    # v9.3: one-page report for ALL pages. Two-column results, shorter chart,
-    # boundary inputs (THP/Tubing/MD), clean labels and units.
+    # v9.4: one-page report for ALL pages, incl. FieldSense with diagnosis.
     from datetime import datetime
     import html as _html
     import math as _math
     results_dict = results_dict or {}
     def _norm(k):
-        return str(k).lower().replace(" ", "").replace("_", "").replace("-", "")
+        return str(k).lower().replace(" ", "").replace("_", "").replace("-", "").replace("/", "").replace("%", "pct")
     def _find(priority):
         m = {_norm(k): k for k in results_dict}
         for want in priority:
@@ -325,13 +324,20 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
     _skin_live = _find(["skintuned", "skintunedz1", "skinlive", "skin"])
     PVT_KEYS = {"bo", "boatpwf", "boatpwftest", "boatpip", "muo", "muoatpwf", "muoatpwftest", "mu", "muatpwf", "muatpip", "rs", "rsatpwf", "rsatpwftest", "rsatpip", "z", "zatpwf", "zatpwftest", "zatpip", "zfactor", "bg", "boatpwflive", "muoatpwflive"}
     DIAG_KEYS = {"status", "severity", "diagnosis", "action", "recommendation", "gashandling", "anomaly"}
-    DROP_KEYS = {"rerw", "regime", "welltype", "cgas", "ngas", "qatpwftest", "qtestbpd", "qtest", "qnodalfromzpro", "tres", "tresf", "model"}
+    DROP_KEYS = {"rerw", "regime", "welltype", "cgas", "ngas", "qatpwftest", "qtestbpd", "qtest", "qtestlibrarybpd", "qnodalfromzpro", "qnodalfromzprobpd", "tres", "tresf", "model"}
+    DROP_IF_ZERO = {"gfrscfstb", "gasflaredmscfd", "wcnewcalcpct"}
     pvt_items, result_items, diag_items = [], [], {}
     _seen = set()
     for k, v in results_dict.items():
         nk = _norm(k)
         if nk in _seen or nk in DROP_KEYS:
             continue
+        if nk in DROP_IF_ZERO:
+            try:
+                if float(str(v).replace("%", "")) == 0:
+                    continue
+            except Exception:
+                pass
         _seen.add(nk)
         if nk in DIAG_KEYS:
             diag_items[nk] = v
@@ -342,18 +348,18 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
     if isinstance(diagnosis, dict):
         for k, v in diagnosis.items():
             diag_items[_norm(k)] = v
-    UNITS = {"bo": "RB/STB", "boatpwf": "RB/STB", "boatpwftest": "RB/STB", "boatpwflive": "RB/STB", "boatpip": "RB/STB", "muo": "cp", "muoatpwf": "cp", "muoatpwftest": "cp", "muoatpwflive": "cp", "mu": "cp", "muatpwf": "cp", "muatpip": "cp", "rs": "scf/stb", "rsatpwf": "scf/stb", "rsatpwftest": "scf/stb", "rsatpip": "scf/stb", "pi": "bpd/psi", "pidarcy": "bpd/psi", "piused": "bpd/psi", "pituned": "bpd/psi", "pifromz1": "bpd/psi", "pimanual": "bpd/psi", "pilivebpdpsi": "bpd/psi", "aof": "STB/D", "aofbpd": "STB/D", "qb": "STB/D", "qmax": "STB/D", "qnodal": "STB/D", "qnodalbpd": "STB/D", "qoperating": "STB/D", "qdesign": "STB/D", "qdesignbpd": "STB/D", "qlivebpd": "STB/D", "qexpectedvogelbpd": "STB/D", "gapbpd": "STB/D", "gaptotest": "STB/D", "actualnowbpd": "STB/D", "expectedvogelbpd": "STB/D", "qvogelatpwftestbpd": "STB/D", "gaptestbpd": "STB/D", "pwfnodal": "psi", "pwfnodalpsi": "psi", "pwfoperating": "psi", "pwf": "psi", "pr": "psi", "pb": "psi", "drawdown": "psi", "pip": "psi", "pippsi": "psi", "pwfdesign": "psi", "pwfdesignpsi": "psi", "pwhthp": "psi", "pwflivepsi": "psi", "psengineerpsi": "psi", "pwfcurrent": "psi", "tdh": "ft", "tdhft": "ft", "tdhactualft": "ft", "pumpdepthft": "ft", "pumpdepth": "ft", "tubingid": "in", "efficiency": "%", "wellefficiency": "%", "gappct": "%", "gaptestpct": "%", "topconfidence": "%", "wcnewcalcpct": "%", "breakthroughday": "days", "npv": "USD", "npvusd": "USD", "payout": "months", "amps": "A", "ampsa": "A", "hp": "HP", "eurremainingstb": "STB", "gasflaredmscfd": "Mscf/d", "gfrscfstb": "scf/stb", "stages": "-", "bepbpd": "STB/D", "bep": "STB/D", "headperstageft": "ft/stage", "totalheadft": "ft", "deltappsi": "psi", "frictionpsi": "psi", "hydrostaticpsi": "psi"}
+    UNITS = {"bo": "RB/STB", "boatpwf": "RB/STB", "boatpwftest": "RB/STB", "boatpwflive": "RB/STB", "boatpip": "RB/STB", "muo": "cp", "muoatpwf": "cp", "muoatpwftest": "cp", "muoatpwflive": "cp", "mu": "cp", "muatpwf": "cp", "muatpip": "cp", "rs": "scf/stb", "rsatpwf": "scf/stb", "rsatpwftest": "scf/stb", "rsatpip": "scf/stb", "pi": "bpd/psi", "pidarcy": "bpd/psi", "piused": "bpd/psi", "pituned": "bpd/psi", "pifromz1": "bpd/psi", "pifromz1bpdpsi": "bpd/psi", "pimanual": "bpd/psi", "pilivebpdpsi": "bpd/psi", "aof": "STB/D", "aofbpd": "STB/D", "qb": "STB/D", "qmax": "STB/D", "qnodal": "STB/D", "qnodalbpd": "STB/D", "qoperating": "STB/D", "qdesign": "STB/D", "qdesignbpd": "STB/D", "qlivebpd": "STB/D", "qexpectedvogelbpd": "STB/D", "gapbpd": "STB/D", "gaptotest": "STB/D", "actualnowbpd": "STB/D", "expectedvogelbpd": "STB/D", "qvogelatpwftestbpd": "STB/D", "gaptestbpd": "STB/D", "pwfnodal": "psi", "pwfnodalpsi": "psi", "pwfoperating": "psi", "pwf": "psi", "pr": "psi", "pb": "psi", "drawdown": "psi", "pip": "psi", "pippsi": "psi", "pwfdesign": "psi", "pwfdesignpsi": "psi", "pwhthp": "psi", "pwflivepsi": "psi", "psengineerpsi": "psi", "pwfcurrent": "psi", "tdh": "ft", "tdhft": "ft", "tdhactualft": "ft", "pumpdepthft": "ft", "pumpdepth": "ft", "tubingid": "in", "efficiency": "%", "wellefficiency": "%", "gappct": "%", "gaptestpct": "%", "topconfidence": "%", "wcnewcalcpct": "%", "pumpatbeppct": "%", "breakthroughday": "days", "npv": "USD", "npvusd": "USD", "payout": "months", "amps": "A", "ampsa": "A", "hp": "HP", "hhp": "HP", "bhp": "HP", "kw": "kW", "eurremainingstb": "STB", "gasflaredmscfd": "Mscf/d", "gfrscfstb": "scf/stb", "stages": "-", "bepbpd": "STB/D", "bep": "STB/D", "headperstageft": "ft/stage", "totalheadft": "ft", "deltappsi": "psi", "frictionpsi": "psi", "friction": "psi", "hydrostaticpsi": "psi", "gradmix": "psi/ft", "gradmixpsift": "psi/ft"}
     def _fmt(v, key=None):
         try:
-            f = float(v)
+            f = float(str(v).replace("%", ""))
         except Exception:
             return str(v)
         nk = _norm(key or "")
-        if "efficiency" in nk or nk in ("gappct", "gaptestpct"):
+        if "efficiency" in nk or nk in ("gappct", "gaptestpct", "pumpatbeppct"):
             return f"{f:.1f}"
         if "skin" in nk:
             return f"{f:.2f}"
-        if nk in ("pi", "pituned", "piused", "pifromz1", "pidarcy", "pimanual", "pilivebpdpsi"):
+        if nk.startswith("pi") and "pip" not in nk:
             return f"{f:.3f}"
         if abs(f) >= 100:
             return f"{f:,.0f}"
@@ -365,18 +371,29 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
         if "Darcy + Vogel (Composite)" in s and len(s) > 80:
             return "Darcy + Vogel (Composite)"
         s = s.replace("_", " ")
-        for suf in (" bpd", " psi", " ft", " A"):
+        for suf in (" bpd/psi", " bpd", " psi", " ft", " pct", " A"):
             if s.endswith(suf) and len(s) > len(suf) + 2:
                 s = s[: -len(suf)]
         return s
     def _value(v):
         if isinstance(v, str):
-            if v.strip().upper() == "TUNED_BY_SKIN":
+            t = v.strip()
+            if t.upper() == "TUNED_BY_SKIN":
                 return "Tuned by Skin"
-            if "Darcy + Vogel (Composite)" in v and len(v) > 80:
+            if "Darcy + Vogel (Composite)" in t and len(t) > 80:
                 return "Darcy + Vogel (Composite)"
-            if v.strip().lower().startswith("two-phase"):
+            if t.lower().startswith("two-phase"):
                 return "Two-Phase Flow"
+            if "Manual" in t and "Z1" in t:
+                return "Manual (Z1 not run)"
+            if t.startswith("Z1 Tuned"):
+                return "Z1 Tuned"
+            if "ZPro" in t and len(t) > 14:
+                return "ZPro Nodal"
+            if t.lower().startswith("chan"):
+                return "Chan: Water Breakthrough" if "water" in t.lower() else "Chan: See WellMind"
+            if "shutoff" in t.lower() and len(t) > 30:
+                return "Shutoff: See WellMind"
         return v
     input_pairs = [("Reservoir Pressure Pr", f"{_fmt(GW.get('Pr', '-'))} psi", "Bubble Point Pb", f"{_fmt(GW.get('Pb', '-'))} psi"), ("Bottom Hole Pressure Pwf", f"{_fmt(GW.get('Pwf', '-'))} psi", "Flow Rate Q", f"{_fmt(GW.get('Q_test', '-'))} STB/D"), ("Permeability-Thickness kh", f"{_fmt(GW.get('kh', '-'))} mD-ft", "Skin Factor S (Initial)", f"{_fmt(GW.get('S', '-'))}"), ("THP / Pwh", f"{_fmt(GW.get('THP', '-'))} psi", "Tubing ID", f"{_fmt(GW.get('Tubing_ID', '-'))} in"), ("API Gravity", f"{_fmt(GW.get('API', '-'))}", "Water Cut", f"{_fmt(GW.get('WC', '-'))} %"), ("GOR", f"{_fmt(GW.get('GOR', '-'))} scf/stb", "Depth TVD / MD", f"{_fmt(GW.get('Depth', '-'))} / {_fmt(GW.get('MD', '-'))} ft")]
     input_html = "".join(f"<tr><td>{a}</td><td><b>{v}</b></td><td>{b}</td><td><b>{w}</b></td></tr>" for a, v, b, w in input_pairs)
@@ -444,7 +461,7 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
                 all_x = [x for _, xs, _ in series for x in xs] + ([op[0]] if op else []) + ([qt] if qt else [])
                 all_y = [y for _, _, ys in series for y in ys] + ([op[1]] if op else []) + ([pt] if pt else [])
                 if all_x and all_y and max(all_x) > 0 and max(all_y) > 0:
-                    W, H, L, R, T, B = 620, 215, 50, 10, 18, 28
+                    W, H, L, R, T, B = 620, (175 if diag_items else 215), 50, 10, 18, 28
                     xmax = _math.ceil(max(all_x) / 500.0) * 500.0
                     ymax = _math.ceil((max(all_y) if is_zesp else max(float(GW.get("Pr", max(all_y))), max(all_y))) / 1000.0) * 1000.0
                     def X(x):
