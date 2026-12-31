@@ -84,7 +84,7 @@ def vlp_at_q_oil(q_oil, pwh):
     q_liq = q_oil / max(1.0 - WC / 100.0, 0.01)
     return vlp_pwf_segmented(q_liq, pwh, Depth, T_res, API, gas_gravity, GOR, WC, tubing_id, MD_ft=MD_ft, Pb=Pb)
 def solve_nodal(pwh):
-    Q_grid = np.linspace(0, AOF * 1.05 if AOF > 0 else 100, 60)
+    Q_grid = np.linspace(0, AOF if AOF > 0 else 100, 60)
     P_inflow = np.array([vogel_pwf(Pr, Pb, PI_used, q) for q in Q_grid])
     P_vlp = np.array([vlp_at_q_oil(q, pwh) for q in Q_grid])
     diff = P_inflow - P_vlp
@@ -107,6 +107,22 @@ def solve_nodal(pwh):
     return float(Q_grid[-1]), float(P_inflow[-1]), "VLP < IPR at all rates - Check Pwh / Tubing", Q_grid, P_inflow, P_vlp
 AOF = vogel_aof(Pr, Pb, PI_used)
 Q_nodal, Pwf_nodal, nodal_status, Q_grid, P_inflow, P_vlp_base = solve_nodal(pwh_input)
+P_vlp_test = float(vlp_at_q_oil(Q_test, pwh_input)) if Q_test > 0 else 0.0
+vlp_err_psi = P_vlp_test - Pwf_test if Q_test > 0 else 0.0
+# Display / report range: operating region, general for any well
+Q_disp_max = 1.6 * max(Q_nodal, Q_test)
+if Q_disp_max <= 0:
+    Q_disp_max = AOF if AOF > 0 else 100.0
+if AOF > 0:
+    Q_disp_max = min(Q_disp_max, AOF)
+Q_disp = np.linspace(0, Q_disp_max, 50)
+P_in_disp = np.array([vogel_pwf(Pr, Pb, PI_used, q) for q in Q_disp])
+P_vlp_disp = np.array([vlp_at_q_oil(q, pwh_input) for q in Q_disp])
+_keep = P_vlp_disp <= Pr * 1.05
+if _keep.sum() >= 5:
+    _last = int(np.where(_keep)[0][-1])
+    _keep[:_last + 2] = True
+    Q_disp, P_in_disp, P_vlp_disp = Q_disp[_keep], P_in_disp[_keep], P_vlp_disp[_keep]
 st.session_state["chain_Q_nodal"] = float(Q_nodal)
 st.session_state["chain_Pwf_nodal"] = float(Pwf_nodal)
 st.session_state["chain_VLP_Pwh"] = float(pwh_input)
@@ -121,7 +137,9 @@ with c3:
 with c4:
     st.markdown(f'<div class="kpi-card"><div class="kpi-label">Pwf Nodal</div><div class="kpi-value">{Pwf_nodal:.0f}</div><div class="kpi-sub">psi • Operating Point</div></div>', unsafe_allow_html=True)
 gap = Q_nodal - Q_test if Q_test > 0 else 0.0
-st.caption(f"Q_test={Q_test:.0f} @ {Pwf_test:.0f} psi | Gap to Nodal: {gap:+.0f} bpd | Nodal: {nodal_status} | Tubing {tubing_id:.3f} in | Pwh {pwh_input:.0f} psi")
+st.caption(f"Q_test={Q_test:.0f} @ {Pwf_test:.0f} psi | VLP at Q_test={P_vlp_test:.0f} psi (Error {vlp_err_psi:+.0f} psi) | Gap to Nodal: {gap:+.0f} bpd | Nodal: {nodal_status} | Tubing {tubing_id:.3f} in | Pwh {pwh_input:.0f} psi")
+if Q_test > 0 and abs(vlp_err_psi) > 100:
+    st.warning(f"WARN: VLP DOES NOT MATCH TEST POINT ({vlp_err_psi:+.0f} psi) - CHECK THP AT TEST TIME / TUBING / GOR")
 if "NO FLOW" in nodal_status:
     st.warning("NO FLOW - VLP > IPR at all rates. Needs Artificial Lift. Go to ZESP / ZGasLift.")
 elif "SOLVED" not in nodal_status:
@@ -130,20 +148,22 @@ if Q_nodal_Z2 is not None and abs(float(Q_nodal_Z2) - Q_nodal) > 1:
     st.warning(f"ZPro Q_nodal ({Q_nodal:.0f}) differs from Z2 ({float(Q_nodal_Z2):.0f}) for same well and boundary. This should not happen - report it.")
 st.markdown('<div class="sec-title">NODAL + SENSITIVITY - IPR vs VLP</div>', unsafe_allow_html=True)
 fig = go.Figure()
-fig.add_trace(go.Scatter(x=Q_grid[1:], y=P_inflow[1:], mode="lines", name="IPR (Vogel)", line=dict(color="#1E3A8A", width=3)))
-fig.add_trace(go.Scatter(x=Q_grid[1:], y=P_vlp_base[1:], mode="lines", name=f"VLP Beggs-Brill (Pwh={pwh_input:.0f})", line=dict(color="#EF4444", width=3)))
+fig.add_trace(go.Scatter(x=Q_disp[1:], y=P_in_disp[1:], mode="lines", name="IPR (Vogel)", line=dict(color="#1E3A8A", width=3)))
+fig.add_trace(go.Scatter(x=Q_disp[1:], y=P_vlp_disp[1:], mode="lines", name=f"VLP (Pwh={pwh_input:.0f})", line=dict(color="#EF4444", width=3)))
 for pwh_s in pwh_list:
     if abs(pwh_s - pwh_input) < 1:
         continue
-    Pv = np.array([vlp_at_q_oil(q, pwh_s) for q in Q_grid])
-    fig.add_trace(go.Scatter(x=Q_grid[1:], y=Pv[1:], mode="lines", name=f"VLP (Pwh={pwh_s}) - Sensitivity", line=dict(color="#9CA3AF", width=1, dash="dot")))
+    Pv = np.array([vlp_at_q_oil(q, pwh_s) for q in Q_disp])
+    fig.add_trace(go.Scatter(x=Q_disp[1:], y=Pv[1:], mode="lines", name=f"VLP (Pwh={pwh_s}) - Sensitivity", line=dict(color="#9CA3AF", width=1, dash="dot")))
 if Q_nodal > 0:
     fig.add_trace(go.Scatter(x=[Q_nodal], y=[Pwf_nodal], mode="markers", name=f"Operating {Q_nodal:.0f} @ {Pwf_nodal:.0f}", marker=dict(color="#10B981", size=14, symbol="star")))
 if Q_test > 0:
     fig.add_trace(go.Scatter(x=[Q_test], y=[Pwf_test], mode="markers", name="Test Point", marker=dict(color="#F97316", size=12, symbol="diamond")))
 fig.add_hline(y=Pr, line_dash="dot", line_color="grey", annotation_text=f"Pr {Pr:.0f}")
 fig.add_hline(y=Pb, line_dash="dot", line_color="orange", annotation_text=f"Pb {Pb:.0f}")
-fig.update_layout(title=f"ZPro Nodal - {active} | IPR vs VLP + Sensitivity", xaxis_title="Q Oil (bpd)", yaxis_title="Pwf (psi)", template="plotly_white", height=480, legend=dict(orientation="h", y=-0.15), yaxis=dict(autorange="reversed", range=[max(P_vlp_base.max(), Pr), 0]))
+fig.update_layout(title=f"ZPro Nodal - {active} | IPR vs VLP + Sensitivity", xaxis_title="Q Oil (bpd)", yaxis_title="Pwf (psi)", template="plotly_white", height=480, legend=dict(orientation="h", y=-0.15),
+                  xaxis=dict(range=[0, float(Q_disp.max()) if len(Q_disp) else Q_disp_max]),
+                  yaxis=dict(range=[0, Pr * 1.1]))
 st.plotly_chart(fig, use_container_width=True)
 st.markdown('<div class="sec-title">SENSITIVITY - Pwh vs Q NODAL (DISPLAY ONLY)</div>', unsafe_allow_html=True)
 sens = []
@@ -154,12 +174,13 @@ df_sens = pd.DataFrame(sens)
 st.dataframe(df_sens, use_container_width=True, hide_index=True)
 st.caption("Sensitivity is display only. It does NOT change PI, Q_nodal base, or Chain.")
 st.markdown('<div class="sec-title">NODAL TABLE</div>', unsafe_allow_html=True)
-df = pd.DataFrame({"Q Oil (bpd)": np.round(Q_grid, 0), "P_Inflow Vogel (psi)": np.round(P_inflow, 0), "P_VLP Base (psi)": np.round(P_vlp_base, 0)})
+df = pd.DataFrame({"Q Oil (bpd)": np.round(Q_disp, 0), "P_Inflow Vogel (psi)": np.round(P_in_disp, 0), "P_VLP Base (psi)": np.round(P_vlp_disp, 0)})
 st.dataframe(df.iloc[::3], use_container_width=True, hide_index=True)
-st.caption("Method: IPR Vogel | VLP Beggs-Brill, Q_liq = Q_oil/(1-WC), MD + Pb passed | Operating = Intersection, bisection refined, identical to Z2 | Sensitivity display only")
-results = {"PI_from_Z1": float(PI_used), "PI_Source": PI_source, "Skin_Tuned": float(S_tuned), "AOF": float(AOF), "Q_Nodal": float(Q_nodal), "Pwf_Nodal": float(Pwf_nodal), "Nodal_Status": nodal_status, "Gap_to_Test": float(gap), "Tubing_ID": float(tubing_id), "Pwh_THP": float(pwh_input), "T_res": float(T_res), "Regime": "Darcy + Vogel (Composite) - Undersaturated" if Pr > Pb else "Pure Vogel - Saturated"}
+st.caption("Method: IPR Vogel | VLP core_physics (Drift-Flux vertical / Beggs-Brill inclined), Q_liq = Q_oil/(1-WC), MD + Pb passed | Operating = Intersection, bisection refined, identical to Z2 | Sensitivity display only")
+results = {"PI_from_Z1": float(PI_used), "PI_Source": PI_source, "Skin_Tuned": float(S_tuned), "AOF": float(AOF), "Q_Nodal": float(Q_nodal), "Pwf_Nodal": float(Pwf_nodal), "Nodal_Status": nodal_status, "Gap_to_Test": float(gap), "VLP_at_Qtest_psi": float(P_vlp_test), "VLP_Error_psi": float(vlp_err_psi), "Tubing_ID": float(tubing_id), "Pwh_THP": float(pwh_input), "T_res": float(T_res), "Regime": "Darcy + Vogel (Composite) - Undersaturated" if Pr > Pb else "Pure Vogel - Saturated"}
 GW_report = dict(GW)
 GW_report["Pwf"] = float(Pwf_test)
+GW_report["THP"] = float(pwh_input)
 download_report(active, "ZPro", GW_report, results, df.iloc[1:].reset_index(drop=True))
 st.download_button("Download Sensitivity Table (.csv)", data=df_sens.to_csv(index=False).encode("utf-8"), file_name=f"{active}_ZPro_Sensitivity.csv", mime="text/csv", use_container_width=True, key="dl_zpro_sens")
-st.caption("© 2026 Eng. Arzaq Al-Tairy | ZPro v9.1 | Z-PETROL")
+st.caption("© 2026 Eng. Arzaq Al-Tairy | ZPro v9.2 | Z-PETROL")
