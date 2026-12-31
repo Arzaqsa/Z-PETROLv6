@@ -300,8 +300,8 @@ def sidebar_global_well():
         st.session_state["active_GW"] = GW
     return active, GW, mode_chain
 def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=None):
-    # v9.5: fixed table layout (no overflow) + normal pressure axis +
-    # general x-zoom to operating region for ANY well / ANY page.
+    # v9.6: fixed table layout + normal pressure axis + FULL axis to AOF
+    # (scientific IPR presentation, no operating-region zoom).
     from datetime import datetime
     import html as _html
     import math as _math
@@ -469,8 +469,8 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
                 all_y = [y for _, _, ys in series for y in ys] + ([op[1]] if op else []) + ([pt] if pt else [])
                 if all_x and all_y and max(all_x) > 0 and max(all_y) > 0:
                     W, H, L, R, T, B = 620, (175 if diag_items else 215), 50, 10, 18, 28
-                    ref_x = max([v for v in [qt, op[0] if op else None] if v] or [0])
-                    raw_xmax = ref_x * 1.4 if ref_x > 0 else max(all_x)
+                    # Full scientific axis: 0 to AOF / full curve, no zoom.
+                    raw_xmax = max(all_x)
                     step = 10 ** _math.floor(_math.log10(raw_xmax)) / 2.0 if raw_xmax > 0 else 500.0
                     xmax = _math.ceil(raw_xmax / step) * step
                     ymax = _math.ceil((max(all_y) if is_zesp else max(float(GW.get("Pr", max(all_y))), max(all_y))) / 1000.0) * 1000.0
@@ -500,7 +500,7 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
                     test_dot = ""
                     if qt:
                         ly = min(max(Y(pt) + 14, T + 8), H - B - 4)
-                        test_dot = f'<circle cx="{X(qt):.1f}" cy="{Y(pt):.1f}" r="4.5" fill="#DC2626" stroke="white" /><text x="{X(qt):.1f}" y="{ly:.1f}" font-size="9" fill="#DC2626" text-anchor="middle">Test: Q={qt:,.0f}, Pwf={pt:,.0f}</text>'
+                        test_dot = f'<circle cx="{X(qt):.1f}" cy="{Y(pt):.1f}" r="4.5" fill="#DC2626" stroke="white" /><text x="{X(qt)+8:.1f}" y="{ly:.1f}" font-size="9" fill="#DC2626">Test: Q={qt:,.0f}, Pwf={pt:,.0f}</text>'
                     op_dot = ""
                     if op:
                         ly = min(max(Y(op[1]) - 10, T + 8), H - B - 4)
