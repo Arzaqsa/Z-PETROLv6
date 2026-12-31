@@ -300,8 +300,7 @@ def sidebar_global_well():
         st.session_state["active_GW"] = GW
     return active, GW, mode_chain
 def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=None):
-    # v9.6: fixed table layout + normal pressure axis + FULL axis to AOF
-    # for IPR; nodal pages pass an operating-region curve themselves.
+    # v9.7: fixed tables, full IPR axis, separated point labels.
     from datetime import datetime
     import html as _html
     import math as _math
@@ -349,7 +348,7 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
     if isinstance(diagnosis, dict):
         for k, v in diagnosis.items():
             diag_items[_norm(k)] = v
-    UNITS = {"bo": "RB/STB", "boatpwf": "RB/STB", "boatpwftest": "RB/STB", "boatpwflive": "RB/STB", "boatpip": "RB/STB", "muo": "cp", "muoatpwf": "cp", "muoatpwftest": "cp", "muoatpwflive": "cp", "mu": "cp", "muatpwf": "cp", "muatpip": "cp", "rs": "scf/stb", "rsatpwf": "scf/stb", "rsatpwftest": "scf/stb", "rsatpip": "scf/stb", "pi": "bpd/psi", "pidarcy": "bpd/psi", "piused": "bpd/psi", "pituned": "bpd/psi", "pifromz1": "bpd/psi", "pifromz1bpdpsi": "bpd/psi", "pimanual": "bpd/psi", "pilivebpdpsi": "bpd/psi", "aof": "STB/D", "aofbpd": "STB/D", "qb": "STB/D", "qmax": "STB/D", "qnodal": "STB/D", "qnodalbpd": "STB/D", "qoperating": "STB/D", "qdesign": "STB/D", "qdesignbpd": "STB/D", "qlivebpd": "STB/D", "qexpectedvogelbpd": "STB/D", "gapbpd": "STB/D", "gaptotest": "STB/D", "actualnowbpd": "STB/D", "expectedvogelbpd": "STB/D", "qvogelatpwftestbpd": "STB/D", "gaptestbpd": "STB/D", "pwfnodal": "psi", "pwfnodalpsi": "psi", "pwfoperating": "psi", "pwf": "psi", "pr": "psi", "pb": "psi", "drawdown": "psi", "pip": "psi", "pippsi": "psi", "pwfdesign": "psi", "pwfdesignpsi": "psi", "pwhthp": "psi", "pwflivepsi": "psi", "psengineerpsi": "psi", "pwfcurrent": "psi", "vlpatqtestpsi": "psi", "vlperrorpsi": "psi", "tdh": "ft", "tdhft": "ft", "tdhactualft": "ft", "pumpdepthft": "ft", "pumpdepth": "ft", "tubingid": "in", "efficiency": "%", "wellefficiency": "%", "gappct": "%", "gaptestpct": "%", "topconfidence": "%", "wcnewcalcpct": "%", "pumpatbeppct": "%", "breakthroughday": "days", "npv": "USD", "npvusd": "USD", "payout": "months", "amps": "A", "ampsa": "A", "hp": "HP", "hhp": "HP", "bhp": "HP", "kw": "kW", "eurremainingstb": "STB", "gasflaredmscfd": "Mscf/d", "gfrscfstb": "scf/stb", "stages": "-", "bepbpd": "STB/D", "bep": "STB/D", "headperstageft": "ft/stage", "totalheadft": "ft", "deltappsi": "psi", "frictionpsi": "psi", "friction": "psi", "hydrostaticpsi": "psi", "gradmix": "psi/ft", "gradmixpsift": "psi/ft"}
+    UNITS = {"bo": "RB/STB", "boatpwf": "RB/STB", "boatpwftest": "RB/STB", "boatpwflive": "RB/STB", "boatpip": "RB/STB", "muo": "cp", "muoatpwf": "cp", "muoatpwftest": "cp", "muoatpwflive": "cp", "mu": "cp", "muatpwf": "cp", "muatpip": "cp", "rs": "scf/stb", "rsatpwf": "scf/stb", "rsatpwftest": "scf/stb", "rsatpip": "scf/stb", "pi": "bpd/psi", "pidarcy": "bpd/psi", "piused": "bpd/psi", "pituned": "bpd/psi", "pifromz1": "bpd/psi", "pifromz1bpdpsi": "bpd/psi", "pimanual": "bpd/psi", "pilivebpdpsi": "bpd/psi", "aof": "STB/D", "aofbpd": "STB/D", "qb": "STB/D", "qmax": "STB/D", "qnodal": "STB/D", "qnodalbpd": "STB/D", "qoperating": "STB/D", "qdesign": "STB/D", "qdesignbpd": "STB/D", "qoildesignbpd": "STB/D", "qlivebpd": "STB/D", "qexpectedvogelbpd": "STB/D", "gapbpd": "STB/D", "gaptotest": "STB/D", "actualnowbpd": "STB/D", "expectedvogelbpd": "STB/D", "qvogelatpwftestbpd": "STB/D", "gaptestbpd": "STB/D", "pwfnodal": "psi", "pwfnodalpsi": "psi", "pwfoperating": "psi", "pwf": "psi", "pr": "psi", "pb": "psi", "drawdown": "psi", "pip": "psi", "pippsi": "psi", "pwfdesign": "psi", "pwfdesignpsi": "psi", "pwhthp": "psi", "pwflivepsi": "psi", "psengineerpsi": "psi", "pwfcurrent": "psi", "vlpatqtestpsi": "psi", "vlperrorpsi": "psi", "tdh": "ft", "tdhft": "ft", "tdhactualft": "ft", "pumpdepthft": "ft", "pumpdepth": "ft", "frictionft": "ft", "tubingid": "in", "efficiency": "%", "wellefficiency": "%", "gappct": "%", "gaptestpct": "%", "topconfidence": "%", "wcnewcalcpct": "%", "pumpatbeppct": "%", "breakthroughday": "days", "npv": "USD", "npvusd": "USD", "payout": "months", "amps": "A", "ampsa": "A", "hp": "HP", "hhp": "HP", "bhp": "HP", "kw": "kW", "eurremainingstb": "STB", "gasflaredmscfd": "Mscf/d", "gfrscfstb": "scf/stb", "stages": "-", "bepbpd": "STB/D", "bep": "STB/D", "headperstageft": "ft/stage", "totalheadft": "ft", "deltappsi": "psi", "frictionpsi": "psi", "friction": "psi", "hydrostaticpsi": "psi", "gradmix": "psi/ft", "gradmixpsift": "psi/ft", "sgmix": "-"}
     def _fmt(v, key=None):
         try:
             f = float(str(v).replace("%", ""))
@@ -358,8 +357,10 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
         nk = _norm(key or "")
         if "efficiency" in nk or nk in ("gappct", "gaptestpct", "pumpatbeppct"):
             return f"{f:.1f}"
-        if "skin" in nk:
+        if "skin" in nk or nk in ("headperstageft", "sgmix"):
             return f"{f:.2f}"
+        if nk == "gradmixpsift":
+            return f"{f:.3f}"
         if nk.startswith("pi") and "pip" not in nk:
             return f"{f:.3f}"
         if abs(f) >= 100:
@@ -498,12 +499,12 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
                     tdh_line = f'<line x1="{L}" y1="{Y(op[1]):.1f}" x2="{W-R}" y2="{Y(op[1]):.1f}" stroke="#D97706" stroke-dasharray="5,4" /><text x="{W-R-2}" y="{min(max(Y(op[1])-4, T+8), H-B-4):.1f}" font-size="9" fill="#D97706" text-anchor="end">TDH = {op[1]:,.0f} ft</text>' if is_zesp and op else ""
                     test_dot = ""
                     if qt:
-                        ly = min(max(Y(pt) + 14, T + 8), H - B - 4)
-                        test_dot = f'<circle cx="{X(qt):.1f}" cy="{Y(pt):.1f}" r="4.5" fill="#DC2626" stroke="white" /><text x="{X(qt)+8:.1f}" y="{ly:.1f}" font-size="9" fill="#DC2626">Test: Q={qt:,.0f}, Pwf={pt:,.0f}</text>'
+                        # Test label ABOVE-LEFT of its point
+                        ly = min(max(Y(pt) - 10, T + 8), H - B - 4)
+                        test_dot = f'<circle cx="{X(qt):.1f}" cy="{Y(pt):.1f}" r="4.5" fill="#DC2626" stroke="white" /><text x="{X(qt)-8:.1f}" y="{ly:.1f}" font-size="9" fill="#DC2626" text-anchor="end">Test: Q={qt:,.0f}, Pwf={pt:,.0f}</text>'
                     op_dot = ""
                     if op:
-                        # Label left-below the point: never clips right edge,
-                        # never sits on the Pb line.
+                        # Operating label BELOW-LEFT of its point
                         ly = min(max(Y(op[1]) + 16, T + 8), H - B - 4)
                         lbl = f"Design: Q={op[0]:,.0f}, TDH={op[1]:,.0f} ft" if is_zesp else f"Operating Point: Q={op[0]:,.0f}, Pwf={op[1]:,.0f}"
                         op_dot = f'<circle cx="{X(op[0]):.1f}" cy="{Y(op[1]):.1f}" r="5.5" fill="#10B981" stroke="white" /><text x="{X(op[0])-8:.1f}" y="{ly:.1f}" font-size="9" fill="#059669" font-weight="700" text-anchor="end">{lbl}</text>'
