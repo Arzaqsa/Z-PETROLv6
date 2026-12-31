@@ -57,7 +57,6 @@ def _norm_well_key(well_key):
     if "|" in k:
         field, well = k.split("|", 1)
         return field.strip() + "|" + _norm_well_key(well)
-    k = re.sub(r"[-_ ](calibration|validation|blind|cal|test)\d*$", "", k)
     k = re.sub(r"[\s_]+", "-", k).strip("-")
     return k
 def get_chain_pi(well_key=None):
@@ -87,8 +86,13 @@ def get_template_df():
                           "T_F": 180, "gas_gravity": 0.75, "Tubing_ID": 2.875, "THP": 150}])
 def _persist():
     return st.session_state.setdefault("_global_well_persist", {})
+_ZERO_OK = {"man_Q", "man_Pwf"}
 def _seed(key, default):
     p = _persist()
+    if key in _ZERO_OK:
+        if key not in st.session_state:
+            st.session_state[key] = p.get(key, default)
+        return
     saved = p.get(key, default)
     if saved in (None, "", 0, 0.0) and default not in (None, "", 0, 0.0):
         saved = default
@@ -259,8 +263,8 @@ def sidebar_global_well():
             GW = {"field": field_val, "Pr": get(["Pr", "pr", "Pres"], 3200.0, True),
                   "Pb": get(["Pb", "pb", "Pbp"], 2500.0, True),
                   "Q_test": get(["Q_test", "Qtest", "Qo", "Oil_Rate"], 0.0, True),
-                  "Pwf": get(["Pwf", "pwf", "Pwf_test"], 2100.0, True),
-                  "Pwf_test": get(["Pwf_test", "Pwf", "pwf"], 2100.0, True),
+                  "Pwf": get(["Pwf", "pwf", "Pwf_test"], 0.0, True),
+                  "Pwf_test": get(["Pwf_test", "Pwf", "pwf"], 0.0, True),
                   "GOR": get(["GOR", "gor"], 800.0, True), "API": get(["API", "api"], 35.0, True),
                   "WC": get(["WC", "wc", "WaterCut"], 0.0), "Depth": depth_v,
                   "MD": get(["MD", "md"], depth_v, True), "kh": get(["kh", "KH"], 1500.0, True),
@@ -499,12 +503,10 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
                     tdh_line = f'<line x1="{L}" y1="{Y(op[1]):.1f}" x2="{W-R}" y2="{Y(op[1]):.1f}" stroke="#D97706" stroke-dasharray="5,4" /><text x="{W-R-2}" y="{min(max(Y(op[1])-4, T+8), H-B-4):.1f}" font-size="9" fill="#D97706" text-anchor="end">TDH = {op[1]:,.0f} ft</text>' if is_zesp and op else ""
                     test_dot = ""
                     if qt:
-                        # Test label ABOVE-LEFT of its point
                         ly = min(max(Y(pt) - 10, T + 8), H - B - 4)
                         test_dot = f'<circle cx="{X(qt):.1f}" cy="{Y(pt):.1f}" r="4.5" fill="#DC2626" stroke="white" /><text x="{X(qt)-8:.1f}" y="{ly:.1f}" font-size="9" fill="#DC2626" text-anchor="end">Test: Q={qt:,.0f}, Pwf={pt:,.0f}</text>'
                     op_dot = ""
                     if op:
-                        # Operating label BELOW-LEFT of its point
                         ly = min(max(Y(op[1]) + 16, T + 8), H - B - 4)
                         lbl = f"Design: Q={op[0]:,.0f}, TDH={op[1]:,.0f} ft" if is_zesp else f"Operating Point: Q={op[0]:,.0f}, Pwf={op[1]:,.0f}"
                         op_dot = f'<circle cx="{X(op[0]):.1f}" cy="{Y(op[1]):.1f}" r="5.5" fill="#10B981" stroke="white" /><text x="{X(op[0])-8:.1f}" y="{ly:.1f}" font-size="9" fill="#059669" font-weight="700" text-anchor="end">{lbl}</text>'
