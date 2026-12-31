@@ -18,7 +18,10 @@ def _pos(key, default):
     v = _f(key, default)
     return float(v if v > 0 else default)
 Pr = _f("Pr", 3200); Pb = _f("Pb", 2500)
-Q_test = _f("Q_test", 0); Pwf_test = _f("Pwf_test", GW.get("Pwf", Pr * 0.66))
+Q_test = _f("Q_test", 0)
+# FIX: no invented Pwf. Zero = no test point (blind run).
+Pwf_test = _f("Pwf_test", 0)
+has_test = Q_test > 0 and Pwf_test > 0
 GOR = _f("GOR", 800); API = _f("API", 35)
 WC = _f("WC", 20); Depth = _f("Depth", 8000)
 field = str(GW.get("field", "Alif"))
@@ -28,7 +31,8 @@ gas_gravity = _pos("gas_gravity", 0.75)
 tubing_id = _pos("Tubing_ID", 2.875)
 pwh_input = _pos("THP", 150)
 MD_ft = _pos("MD", Depth)
-if not str(active).strip() or Pr <= 0 or Pwf_test <= 0:
+# FIX: Pwf_test = 0 is a valid blind run, not "no well loaded".
+if not str(active).strip() or Pr <= 0:
     st.markdown(f"""
     <style>
         .kpi-card {{ background: white; border: 1px solid #E2E8F0; border-radius: 14px; padding: 16px 18px; box-shadow: 0 2px 10px rgba(0,0,0,0.04); }}
@@ -71,29 +75,38 @@ if WC > 80:
 if well_type != "GAS":
     if Pb > Pr:
         alerts.append("WARN: Pb > Pr - SATURATED RESERVOIR")
-    elif Pwf_test < Pb:
+    elif has_test and Pwf_test < Pb:
         alerts.append("WARN: Pwf < Pb - TWO-PHASE FLOW")
-    else:
+    elif has_test:
         alerts.append("INFO: UNDERSATURATED - SINGLE PHASE")
-if pwh_input >= Pwf_test:
+    else:
+        alerts.append("WARN: NO TEST POINT - BLIND / UNCALIBRATED")
+# FIX: only compare THP to Pwf when a test point exists
+if has_test and pwh_input >= Pwf_test:
     alerts.append("ERROR: THP >= Pwf")
 
 errs = validate_well_inputs(Pr, Pb, Q_test, Pwf_test, GOR, API, WC, Depth)
 has_error = any(l == "ERROR" for l, _ in errs) or any(a.startswith("ERROR") for a in alerts)
 chain_pi = get_chain_pi(well_key=well_key)
 chain_ok = st.session_state.get("chain_well_key") == well_key
-if chain_pi is not None and chain_pi > 0 and well_type != "GAS":
+# FIX: Chain (tuned) PI is used ONLY when a test point is present.
+# Blind run (Q_test=0) uses the untuned PI from the well file,
+# even if an old tuned Chain PI is still in the session.
+if has_test and chain_pi is not None and chain_pi > 0 and well_type != "GAS":
     PI_used, PI_source, PI_source_display = float(chain_pi), "Z1 Tuned", "Z1 Tuned"
     S_tuned = float(st.session_state.get("chain_S_tuned", GW.get("S", 5.0))) if chain_ok else _f("S", 5.0)
+elif not has_test and well_type != "GAS":
+    PI_used, PI_source, PI_source_display = _f("PI_manual", _f("PI", 0.8)), "Blind - Darcy PI from file", "Blind - Untuned PI"
+    S_tuned = _f("S", 5.0)
 else:
     PI_used, PI_source, PI_source_display = _f("PI_manual", _f("PI", 0.8)), "GW Manual (Z1 NOT run)", "Manual - Run Z1 First"
     S_tuned = _f("S", 5.0)
-C_gas = float(st.session_state.get("chain_C_gas", 0.0)) if chain_ok else 0.0
+C_gas = float(st.session_state.get("chain_C_gas", 0.0)) if chain_ok and has_test else 0.0
 n_gas = float(st.session_state.get("chain_n_gas", 0.85)) if chain_ok else 0.85
 if well_type == "GAS" and C_gas > 0:
     PI_source_display = "Z1 Tuned"
 if well_type == "GAS" and C_gas <= 0:
-    if Q_test > 0 and Pr > Pwf_test:
+    if has_test and Pr > Pwf_test:
         C_gas = Q_test / (max(Pr**2 - Pwf_test**2, 1.0) ** n_gas)
         PI_source_display = "Test Point - Run Z1 First"
     else:
@@ -164,8 +177,6 @@ def vlp_at_q(q):
     return vlp_pwf_segmented(q_liq, pwh_input, Depth, T_res, API, gas_gravity, GOR, WC, tubing_id, MD_ft=MD_ft, Pb=Pb)
 
 AOF = C_gas * (Pr**2) ** n_gas if well_type == "GAS" else vogel_aof(Pr, Pb, PI_used)
-# Solve over full range, but VLP beyond Pr means no flow: cap the
-# search grid where VLP first exceeds Pr after the operating region.
 Q_grid = np.linspace(0, AOF if AOF > 0 else 100, 60)
 P_inflow = np.array([inflow_pwf(q) for q in Q_grid])
 P_vlp = np.array([vlp_at_q(q) for q in Q_grid])
@@ -191,12 +202,8 @@ elif np.all(diff < 0):
 else:
     Q_nodal, Pwf_nodal = float(Q_grid[-1]), float(P_inflow[-1])
     nodal_status = "NO INTERSECTION - CHECK THP/TUBING"
-# VLP check at the measured test point (same THP assumed)
-P_vlp_test = float(vlp_at_q(Q_test)) if Q_test > 0 else 0.0
-vlp_err_psi = P_vlp_test - Pwf_test if Q_test > 0 else 0.0
-# Display / report range: operating region only, general for any well.
-# 1.6x the larger of operating and test rate, never beyond AOF,
-# and drop points where VLP is far above Pr (no-flow region).
+P_vlp_test = float(vlp_at_q(Q_test)) if has_test else 0.0
+vlp_err_psi = P_vlp_test - Pwf_test if has_test else 0.0
 Q_disp_max = 1.6 * max(Q_nodal, Q_test)
 if Q_disp_max <= 0:
     Q_disp_max = AOF if AOF > 0 else 100.0
@@ -207,7 +214,6 @@ P_in_disp = np.array([inflow_pwf(q) for q in Q_disp])
 P_vlp_disp = np.array([vlp_at_q(q) for q in Q_disp])
 _keep = P_vlp_disp <= Pr * 1.05
 if _keep.sum() >= 5:
-    # keep one point past the Pr crossing so the curve exits the top
     _last = int(np.where(_keep)[0][-1])
     _keep[:_last + 2] = True
     Q_disp, P_in_disp, P_vlp_disp = Q_disp[_keep], P_in_disp[_keep], P_vlp_disp[_keep]
@@ -219,7 +225,7 @@ q_unit = "Mscf/d" if well_type == "GAS" else "bpd"
 c1, c2, c3, c4 = st.columns(4)
 with c1:
     v = f"{C_gas:.6f}" if well_type == "GAS" else f"{PI_used:.3f}"
-    lbl = "C (from Z1)" if well_type == "GAS" else "PI (from Z1)"
+    lbl = "C (from Z1)" if well_type == "GAS" else "PI Used"
     st.markdown(f'<div class="kpi-card"><div class="kpi-label">{lbl}</div><div class="kpi-value">{v}</div><div class="kpi-sub">{PI_source_display}</div></div>', unsafe_allow_html=True)
 with c2:
     st.markdown(f'<div class="kpi-card"><div class="kpi-label">AOF</div><div class="kpi-value">{AOF:,.0f}</div><div class="kpi-sub">{q_unit} • {well_type}</div></div>', unsafe_allow_html=True)
@@ -227,10 +233,13 @@ with c3:
     st.markdown(f'<div class="kpi-card"><div class="kpi-label">Q Nodal (Operating)</div><div class="kpi-value">{Q_nodal:,.0f}</div><div class="kpi-sub">{q_unit} • IPR ∩ VLP</div></div>', unsafe_allow_html=True)
 with c4:
     st.markdown(f'<div class="kpi-card"><div class="kpi-label">Pwf Nodal</div><div class="kpi-value">{Pwf_nodal:.0f}</div><div class="kpi-sub">psi • Operating Point</div></div>', unsafe_allow_html=True)
-st.caption(f"Nodal: {nodal_status} | Q_test={Q_test:.0f} @ Pwf_test={Pwf_test:.0f} | VLP at Q_test={P_vlp_test:.0f} psi (Error {vlp_err_psi:+.0f} psi) | Tubing {tubing_id:.3f} in | THP {pwh_input:.0f} psi")
-if Q_test > 0 and abs(vlp_err_psi) > 100:
+if has_test:
+    st.caption(f"Nodal: {nodal_status} | Q_test={Q_test:.0f} @ Pwf_test={Pwf_test:.0f} | VLP at Q_test={P_vlp_test:.0f} psi (Error {vlp_err_psi:+.0f} psi) | Tubing {tubing_id:.3f} in | THP {pwh_input:.0f} psi")
+else:
+    st.caption(f"Nodal: {nodal_status} | No test point (Blind) | PI Source: {PI_source_display} | Tubing {tubing_id:.3f} in | THP {pwh_input:.0f} psi")
+if has_test and abs(vlp_err_psi) > 100:
     st.warning(f"WARN: VLP DOES NOT MATCH TEST POINT ({vlp_err_psi:+.0f} psi) - CHECK THP AT TEST TIME / TUBING / GOR")
-if Q_test > 0 and Q_nodal > 0:
+if has_test and Q_nodal > 0:
     _dev = abs(Q_nodal - Q_test) / max(Q_test, 1) * 100
     if _dev > 25:
         st.warning(f"WARN: Q_NODAL DEVIATES {_dev:.0f}% FROM Q_TEST - CHECK THP/TUBING")
@@ -246,7 +255,7 @@ fig.add_trace(go.Scatter(x=Q_disp[1:], y=P_in_disp[1:], mode="lines", name="IPR"
 fig.add_trace(go.Scatter(x=Q_disp[1:], y=P_vlp_disp[1:], mode="lines", name=f"VLP (THP={pwh_input:.0f})", line=dict(color="#EF4444", width=3)))
 if Q_nodal > 0:
     fig.add_trace(go.Scatter(x=[Q_nodal], y=[Pwf_nodal], mode="markers", name=f"Operating {Q_nodal:.0f} @ {Pwf_nodal:.0f}", marker=dict(color="#10B981", size=14, symbol="star")))
-if Q_test > 0:
+if has_test:
     fig.add_trace(go.Scatter(x=[Q_test], y=[Pwf_test], mode="markers", name="Test Point", marker=dict(color="#F97316", size=12, symbol="diamond")))
 fig.add_hline(y=Pr, line_dash="dot", line_color="grey", annotation_text=f"Pr {Pr:.0f}")
 if well_type != "GAS":
