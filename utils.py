@@ -271,7 +271,7 @@ def sidebar_global_well():
                   "T_F": get(["T_F", "T", "Temp"], 180.0, True),
                   "gas_gravity": get(["gas_gravity", "GasGravity"], 0.75, True),
                   "Tubing_ID": get(["Tubing_ID", "Tubing"], 2.875, True),
-                  "THP": get(["THP", "thp"], 150.0, True)}
+                  "THP": get(["THP", "thp", "Pwh"], 150.0, True)}
             mode_chain = "Global-Excel"
         else:
             active = well_manual
@@ -300,7 +300,8 @@ def sidebar_global_well():
         st.session_state["active_GW"] = GW
     return active, GW, mode_chain
 def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=None):
-    # v9.4: one-page report for ALL pages, incl. FieldSense with diagnosis.
+    # v9.5: fixed table layout (no overflow) + normal pressure axis +
+    # general x-zoom to operating region for ANY well / ANY page.
     from datetime import datetime
     import html as _html
     import math as _math
@@ -395,7 +396,9 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
             if "shutoff" in t.lower() and len(t) > 30:
                 return "Shutoff: See WellMind"
         return v
-    input_pairs = [("Reservoir Pressure Pr", f"{_fmt(GW.get('Pr', '-'))} psi", "Bubble Point Pb", f"{_fmt(GW.get('Pb', '-'))} psi"), ("Bottom Hole Pressure Pwf", f"{_fmt(GW.get('Pwf', '-'))} psi", "Flow Rate Q", f"{_fmt(GW.get('Q_test', '-'))} STB/D"), ("Permeability-Thickness kh", f"{_fmt(GW.get('kh', '-'))} mD-ft", "Skin Factor S (Initial)", f"{_fmt(GW.get('S', '-'))}"), ("THP / Pwh", f"{_fmt(GW.get('THP', '-'))} psi", "Tubing ID", f"{_fmt(GW.get('Tubing_ID', '-'))} in"), ("API Gravity", f"{_fmt(GW.get('API', '-'))}", "Water Cut", f"{_fmt(GW.get('WC', '-'))} %"), ("GOR", f"{_fmt(GW.get('GOR', '-'))} scf/stb", "Depth TVD / MD", f"{_fmt(GW.get('Depth', '-'))} / {_fmt(GW.get('MD', '-'))} ft")]
+    COL4 = '<colgroup><col style="width:30%"><col style="width:20%"><col style="width:30%"><col style="width:20%"></colgroup>'
+    COL6 = '<colgroup><col style="width:27%"><col style="width:13%"><col style="width:10%"><col style="width:27%"><col style="width:13%"><col style="width:10%"></colgroup>'
+    input_pairs = [("Reservoir Pressure Pr", f"{_fmt(GW.get('Pr', '-'))} psi", "Bubble Point Pb", f"{_fmt(GW.get('Pb', '-'))} psi"), ("Bottom Hole Pressure Pwf", f"{_fmt(GW.get('Pwf', '-'))} psi", "Flow Rate Q", f"{_fmt(GW.get('Q_test', '-'))} STB/D"), ("Permeability-Thickness kh", f"{_fmt(GW.get('kh', '-'))} mD-ft", "Skin Factor S (Initial)", f"{_fmt(GW.get('S', '-'))}"), ("THP / Pwh", f"{_fmt(GW.get('THP', GW.get('Pwh', '-')))} psi", "Tubing ID", f"{_fmt(GW.get('Tubing_ID', '-'))} in"), ("API Gravity", f"{_fmt(GW.get('API', '-'))}", "Water Cut", f"{_fmt(GW.get('WC', '-'))} %"), ("GOR", f"{_fmt(GW.get('GOR', '-'))} scf/stb", "Depth TVD / MD", f"{_fmt(GW.get('Depth', '-'))} / {_fmt(GW.get('MD', '-'))} ft")]
     input_html = "".join(f"<tr><td>{a}</td><td><b>{v}</b></td><td>{b}</td><td><b>{w}</b></td></tr>" for a, v, b, w in input_pairs)
     pvt_html = ""
     if pvt_items:
@@ -406,7 +409,7 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
             cells = f"<td>{_html.escape(_label(left[0]))}</td><td><b>{_fmt(left[1], left[0])} {UNITS.get(_norm(left[0]), '-')}</b></td>"
             cells += f"<td>{_html.escape(_label(right[0]))}</td><td><b>{_fmt(right[1], right[0])} {UNITS.get(_norm(right[0]), '-')}</b></td>" if right[0] else "<td></td><td></td>"
             rows += f"<tr>{cells}</tr>"
-        pvt_html = f'<div class="sec-title">1.5 PVT AT Pwf - Vasquez-Beggs + DAK</div><table><tr><th>Property</th><th>Value</th><th>Property</th><th>Value</th></tr>{rows}</table>'
+        pvt_html = f'<div class="sec-title">1.5 PVT AT Pwf - Vasquez-Beggs + DAK</div><table>{COL4}<tr><th>Property</th><th>Value</th><th>Property</th><th>Value</th></tr>{rows}</table>'
     def _cell(item):
         if item is None:
             return "<td></td><td></td><td></td>"
@@ -462,17 +465,23 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
                 all_y = [y for _, _, ys in series for y in ys] + ([op[1]] if op else []) + ([pt] if pt else [])
                 if all_x and all_y and max(all_x) > 0 and max(all_y) > 0:
                     W, H, L, R, T, B = 620, (175 if diag_items else 215), 50, 10, 18, 28
-                    xmax = _math.ceil(max(all_x) / 500.0) * 500.0
+                    # General x-zoom: 1.4x operating/test rate if known,
+                    # otherwise full curve. Never a fixed number.
+                    ref_x = max([v for v in [qt, op[0] if op else None] if v] or [0])
+                    raw_xmax = ref_x * 1.4 if ref_x > 0 else max(all_x)
+                    step = 10 ** _math.floor(_math.log10(raw_xmax)) / 2.0 if raw_xmax > 0 else 500.0
+                    xmax = _math.ceil(raw_xmax / step) * step
                     ymax = _math.ceil((max(all_y) if is_zesp else max(float(GW.get("Pr", max(all_y))), max(all_y))) / 1000.0) * 1000.0
                     def X(x):
                         return L + (x / xmax) * (W - L - R)
                     def Y(y):
-                        return (H - B) - (y / ymax) * (H - T - B) if is_zesp else T + (y / ymax) * (H - T - B)
+                        # Normal axis for every page: value increases upward
+                        return (H - B) - (y / ymax) * (H - T - B)
                     COLORS = ["#1E3A8A", "#DC2626", "#059669", "#D97706"]
                     polylines, legend = "", ""
                     for i, (name, xs, ys) in enumerate(series):
                         col = COLORS[i % len(COLORS)]
-                        pts = " ".join(f"{X(x):.1f},{Y(y):.1f}" for x, y in zip(xs, ys))
+                        pts = " ".join(f"{X(x):.1f},{Y(y):.1f}" for x, y in zip(xs, ys) if x <= xmax)
                         dash = 'stroke-dasharray="6,4"' if "VLP" in name else ""
                         polylines += f'<polyline points="{pts}" fill="none" stroke="{col}" stroke-width="2.5" {dash} />'
                         lbl = "VLP" if "VLP" in name else "Pump Curve (Approx)" if is_zesp and i == 0 else "Expected Vogel" if "fieldsense" in pn and i == 0 else "IPR (Vogel)" if ("z2" in pn or "zpro" in pn) and i == 0 else "IPR Curve - Darcy + Vogel" if i == 0 else name
@@ -520,7 +529,7 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
             if str(sev) == "-":
                 sev = "NORMAL" if "NORMAL" in str(stt).upper() else "CRITICAL" if "CRITICAL" in str(stt).upper() else "WARNING"
         gas = diag_items.get("gashandling", "")
-        diag_html = f'<div class="sec-title">4. ANOMALY &amp; GAS HANDLING</div><table><tr><th>Status</th><td><b>{_html.escape(str(stt))}</b></td><th>Severity</th><td><b>{_html.escape(str(sev))}</b></td></tr><tr><th>Diagnosis</th><td colspan="3">{_html.escape(str(diag))}</td></tr><tr><th>Action</th><td colspan="3">{_html.escape(str(act))}</td></tr>{f"<tr><th>Gas Handling</th><td colspan=3>{_html.escape(str(gas))}</td></tr>" if gas else ""}</table>'
+        diag_html = f'<div class="sec-title">4. ANOMALY &amp; GAS HANDLING</div><table><colgroup><col style="width:18%"><col style="width:32%"><col style="width:18%"><col style="width:32%"></colgroup><tr><th>Status</th><td><b>{_html.escape(str(stt))}</b></td><th>Severity</th><td><b>{_html.escape(str(sev))}</b></td></tr><tr><th>Diagnosis</th><td colspan="3">{_html.escape(str(diag))}</td></tr><tr><th>Action</th><td colspan="3">{_html.escape(str(act))}</td></tr>{f"<tr><th>Gas Handling</th><td colspan=3>{_html.escape(str(gas))}</td></tr>" if gas else ""}</table>'
     skin_note = ""
     try:
         if _skin_live is not None and abs(float(_skin_live) - float(GW.get("S", 0))) >= 3:
@@ -532,7 +541,7 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
     report_title = next((v for k, v in titles.items() if pn.startswith(k)), f"{page_name} - Professional Report")
     results_title = ("2. RESULTS - Nodal - IPR vs VLP" if pn.startswith("z2") else "2. RESULTS - Nodal Analysis" if pn.startswith("zpro") else "2. RESULTS - ESP Design" if pn.startswith("zesp") else "2. RESULTS - WellMind DCA" if pn.startswith("wellmind") else "2. RESULTS - FieldSense Monitoring" if pn.startswith("fieldsense") else "2. RESULTS - ZAssistant Summary" if pn.startswith("zassistant") else "2. RESULTS - Darcy PI + Vogel IPR")
     footer_skin = f"{float(_skin_live):.2f} (Tuned)" if _skin_live is not None else f"{GW.get('S', '-')} (Initial)"
-    html_report = f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{report_title} - {well_name}</title><style>@page {{ size: A4; margin: 10mm; }} * {{ box-sizing: border-box; }} body {{ font-family: Arial, sans-serif; margin:0; background:#E5E7EB; }} .page {{ width: 210mm; margin: 0 auto; background:white; padding: 10mm 10mm 6mm 10mm; }} .top-title {{ text-align:center; font-size:14px; font-weight:800; color:#1E3A8A; }} .top-sub {{ text-align:center; font-size:8.5px; color:#475569; margin:2px 0 6px 0; border-bottom:2.5px solid #1E3A8A; padding-bottom:5px; }} .sec-title {{ background:#1E3A8A; color:white; font-size:11px; font-weight:800; padding:4px 8px; margin:7px 0 0 0; }} table {{ width:100%; border-collapse:collapse; font-size:9.5px; }} td, th {{ border:1px solid #94A3B8; padding:3px 5px; text-align:left; }} th {{ background:#DBEAFE; font-size:9px; }} .foot {{ border-top:1px solid #0F172A; margin-top:7px; padding-top:4px; font-size:8px; color:#475569; text-align:center; }} .foot2 {{ font-size:8px; color:#94A3B8; text-align:center; margin-top:2px; }} @media print {{ body {{ background:white; }} .page {{ width:auto; padding:0; }} }} @media(max-width:700px) {{ .page {{ width:100%; padding:12px; }} }}</style></head><body><div class="page"><div class="top-title">{report_title}</div><div class="top-sub">Generated: {datetime.now().strftime('%Y-%m-%d %H:%M')} &nbsp;|&nbsp; Darcy PI + Vogel IPR &nbsp;|&nbsp; PVT: Vasquez-Beggs &nbsp;|&nbsp; DAK &nbsp;|&nbsp; Well: {well_name} &nbsp;|&nbsp; Field: {GW.get('field', '')}</div><div class="sec-title">1. INPUT DATA</div><table><tr><th>Parameter</th><th>Value</th><th>Parameter</th><th>Value</th></tr>{input_html}</table>{pvt_html}<div class="sec-title">{results_title}</div><table><tr><th>Calculated Parameter</th><th>Value</th><th>Unit</th><th>Calculated Parameter</th><th>Value</th><th>Unit</th></tr>{result_html}</table>{chart_html}{diag_html}{skin_note}<div class="foot">Darcy PI &nbsp;|&nbsp; Vogel below Pb &nbsp;|&nbsp; PVT: Vasquez-Beggs &nbsp;|&nbsp; DAK &nbsp;|&nbsp; Skin: {footer_skin} &nbsp;|&nbsp; Tuning: Prosper Style</div><div class="foot2">© 2026 Eng. Arzaq Al-Tairy &nbsp;|&nbsp; Z-PETROL Ecosystem &nbsp;|&nbsp; Ministry of Oil &amp; Minerals - Yemen &nbsp;|&nbsp; Page 1 of 1</div></div></body></html>"""
+    html_report = f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{report_title} - {well_name}</title><style>@page {{ size: A4; margin: 10mm; }} * {{ box-sizing: border-box; }} body {{ font-family: Arial, sans-serif; margin:0; background:#E5E7EB; }} .page {{ width: 210mm; max-width:100%; margin: 0 auto; background:white; padding: 10mm 10mm 6mm 10mm; overflow:hidden; }} .top-title {{ text-align:center; font-size:14px; font-weight:800; color:#1E3A8A; }} .top-sub {{ text-align:center; font-size:8.5px; color:#475569; margin:2px 0 6px 0; border-bottom:2.5px solid #1E3A8A; padding-bottom:5px; }} .sec-title {{ background:#1E3A8A; color:white; font-size:11px; font-weight:800; padding:4px 8px; margin:7px 0 0 0; }} table {{ width:100%; max-width:100%; border-collapse:collapse; table-layout:fixed; font-size:9.5px; }} td, th {{ border:1px solid #94A3B8; padding:3px 5px; text-align:left; word-wrap:break-word; overflow-wrap:anywhere; }} th {{ background:#DBEAFE; font-size:9px; }} svg {{ max-width:100%; }} .foot {{ border-top:1px solid #0F172A; margin-top:7px; padding-top:4px; font-size:8px; color:#475569; text-align:center; }} .foot2 {{ font-size:8px; color:#94A3B8; text-align:center; margin-top:2px; }} @media print {{ body {{ background:white; }} .page {{ width:auto; padding:0; }} }} @media(max-width:700px) {{ .page {{ width:100%; padding:12px; }} table {{ font-size:8.5px; }} }}</style></head><body><div class="page"><div class="top-title">{report_title}</div><div class="top-sub">Generated: {datetime.now().strftime('%Y-%m-%d %H:%M')} &nbsp;|&nbsp; Darcy PI + Vogel IPR &nbsp;|&nbsp; PVT: Vasquez-Beggs &nbsp;|&nbsp; DAK &nbsp;|&nbsp; Well: {well_name} &nbsp;|&nbsp; Field: {GW.get('field', '')}</div><div class="sec-title">1. INPUT DATA</div><table>{COL4}<tr><th>Parameter</th><th>Value</th><th>Parameter</th><th>Value</th></tr>{input_html}</table>{pvt_html}<div class="sec-title">{results_title}</div><table>{COL6}<tr><th>Calculated Parameter</th><th>Value</th><th>Unit</th><th>Calculated Parameter</th><th>Value</th><th>Unit</th></tr>{result_html}</table>{chart_html}{diag_html}{skin_note}<div class="foot">Darcy PI &nbsp;|&nbsp; Vogel below Pb &nbsp;|&nbsp; PVT: Vasquez-Beggs &nbsp;|&nbsp; DAK &nbsp;|&nbsp; Skin: {footer_skin} &nbsp;|&nbsp; Tuning: Prosper Style</div><div class="foot2">© 2026 Eng. Arzaq Al-Tairy &nbsp;|&nbsp; Z-PETROL Ecosystem &nbsp;|&nbsp; Ministry of Oil &amp; Minerals - Yemen &nbsp;|&nbsp; Page 1 of 1</div></div></body></html>"""
     c1, c2 = st.columns(2)
     c1.download_button(f"Download {page_name} Report", data=html_report.encode("utf-8"), file_name=f"{well_name}_{page_name}_Report.html", mime="text/html", use_container_width=True, key=f"dl_report_{page_name}")
     c2.download_button(f"Download {page_name} Curve (.csv)", data=pd.DataFrame(df_curve).to_csv(index=False).encode("utf-8"), file_name=f"{well_name}_{page_name}_Curve.csv", mime="text/csv", use_container_width=True, key=f"dl_curve_{page_name}")
