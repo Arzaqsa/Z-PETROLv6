@@ -1,5 +1,5 @@
-# core_physics.py - Z-PETROL v9.0 | Single Source of Truth
-# PROSPER-Style: Darcy + Vogel + Skin Tuning + Vasquez-Beggs + DAK + Beggs-Brill VLP
+# core_physics.py - Z-PETROL v9.1 | Single Source of Truth
+# PROSPER-Style: Darcy + Vogel + Skin Tuning + Vasquez-Beggs + DAK + VLP
 # RULES:
 # 1. No Factor tuning. Tuning = Skin only.
 # 2. No overwrite of Q_test. Q_test is measured.
@@ -10,8 +10,9 @@
 #    Caller converts: Q_liq = Q_oil / (1 - WC/100). IPR Q = OIL always.
 # 7. v9.0: PVT calibrated to Pb: Rs(Pb) = GOR. Separator correction removed
 #    (was using segment P,T). Undersaturated viscosity added (Vasquez-Beggs).
-# 8. v9.0: VLP = Beggs-Brill with slip holdup + flow pattern + inclination.
-#    Optional MD_ft / roughness_ft. Default vertical, Depth = TVD = MD.
+# 8. v9.1: VLP holdup = Drift-Flux for vertical (theta > 70 deg),
+#    Beggs-Brill for inclined. BB overpredicts holdup in vertical wells
+#    and chokes high-rate wells (Volve F11/F14 validation finding).
 import numpy as np
 
 def validate_well_inputs(Pr, Pb, Q_test, Pwf_test, GOR, API, WC, Depth):
@@ -174,7 +175,6 @@ def pvt_at(P, T_F, API, gas_gravity, GOR, Pb=None):
     if P is None or P <= 0:
         return {"Rs": 0.0, "Bo": 1.0, "Z": 1.0, "mu_o": 1.0, "gamma_gs": float(gas_gravity)}
     gamma_g = float(gas_gravity)
-    # Rs: Vasquez-Beggs, calibrated to measured Pb when available (PROSPER PVT match)
     Rs_raw = _rs_vasquez_beggs(P, T_F, API, gamma_g)
     if Pb is not None and Pb > 0 and GOR and GOR > 0:
         Rs_at_Pb = _rs_vasquez_beggs(Pb, T_F, API, gamma_g)
@@ -186,7 +186,6 @@ def pvt_at(P, T_F, API, gas_gravity, GOR, Pb=None):
         Rs = Rs_raw
     Rs = float(min(max(Rs, 0.0), float(GOR) if GOR else Rs))
     Bo = float(_bo_vasquez_beggs(Rs, T_F, API, gamma_g))
-    # Z: Dranchuk-Abou-Kassem + Sutton pseudocriticals
     try:
         T_R = T_F + 460.0
         P_pc = 677 + 15 * gamma_g - 37.5 * gamma_g ** 2
@@ -211,7 +210,6 @@ def pvt_at(P, T_F, API, gas_gravity, GOR, Pb=None):
                 Z = 0.5 * Z + 0.5 * Z_new
     except Exception:
         Z = 0.9
-    # mu_o: Beggs-Robinson live oil; above Pb Vasquez-Beggs undersaturated correction
     mu_o = _mu_live(Rs, T_F, API)
     if Pb is not None and Pb > 0 and P > Pb:
         mu_b = _mu_live(float(GOR) if GOR else Rs, T_F, API)
@@ -219,8 +217,9 @@ def pvt_at(P, T_F, API, gas_gravity, GOR, Pb=None):
         mu_o = mu_b * (P / Pb) ** m
     return {"Rs": float(Rs), "Bo": float(Bo), "Z": float(Z), "mu_o": float(mu_o), "gamma_gs": gamma_g}
 
-# --- VLP Beggs-Brill v9.0 - CANONICAL for Z2 / ZPro / ZESP ---
+# --- VLP v9.1 - CANONICAL for Z2 / ZPro / ZESP ---
 # Q = TOTAL LIQUID bpd. Depth = TVD ft. MD_ft optional, default = Depth (vertical).
+# Holdup: Drift-Flux vertical, Beggs-Brill inclined.
 def vlp_pwf_segmented(Q, Pwh, Depth, T_res, API, gas_gravity, GOR, WC, tubing_id,
                       MD_ft=None, roughness_ft=0.0006, T_surf=80.0, Pb=None):
     if Q is None or Q < 0:
@@ -229,7 +228,7 @@ def vlp_pwf_segmented(Q, Pwh, Depth, T_res, API, gas_gravity, GOR, WC, tubing_id
         return float(Pwh)
     TVD = float(Depth)
     MD = float(MD_ft) if MD_ft and MD_ft >= TVD else TVD
-    theta_deg = np.degrees(np.arcsin(min(TVD / MD, 1.0)))  # from horizontal, 90 = vertical
+    theta_deg = np.degrees(np.arcsin(min(TVD / MD, 1.0)))
     N = 50
     dz_md = MD / N
     dz_tvd = TVD / N
@@ -250,8 +249,8 @@ def vlp_pwf_segmented(Q, Pwh, Depth, T_res, API, gas_gravity, GOR, WC, tubing_id
         V_l = V_o + V_w
         GOR_free = max(float(GOR) - Rs, 0.0)
         T_R = T_i + 460.0
-        Bg = 0.00504 * max(Zf, 0.1) * T_R / max(P, 50.0)  # rb/scf
-        V_g = Qo * GOR_free * Bg if Qo > 0 else 0.0      # rb/d
+        Bg = 0.00504 * max(Zf, 0.1) * T_R / max(P, 50.0)
+        V_g = Qo * GOR_free * Bg if Qo > 0 else 0.0
         V_total = V_l + V_g
         rho_o = (gamma_o * 62.4 + 0.01357 * Rs * float(gas_gravity)) / max(Bo, 1.0)
         rho_w = 62.4
@@ -261,69 +260,71 @@ def vlp_pwf_segmented(Q, Pwh, Depth, T_res, API, gas_gravity, GOR, WC, tubing_id
             rho_s = (1 - fw) * rho_o + fw * rho_w
             P = P + rho_s * dz_tvd / 144.0
             continue
-        # Superficial velocities ft/s
         conv = 5.615 / 86400.0 / area_ft2
         v_sl = V_l * conv
         v_sg = V_g * conv
         v_m = v_sl + v_sg
-        lam = V_l / V_total  # no-slip liquid fraction
+        lam = V_l / V_total
         rho_ns = rho_l * lam + rho_g * (1 - lam)
-        # Beggs-Brill flow pattern
-        NFr = v_m ** 2 / (32.2 * D_ft) if D_ft > 0 else 0.0
-        lam_c = max(lam, 1e-6)
-        L1 = 316 * lam_c ** 0.302
-        L2 = 0.0009252 * lam_c ** -2.4684
-        L3 = 0.10 * lam_c ** -1.4516
-        L4 = 0.5 * lam_c ** -6.738
-        if (lam < 0.01 and NFr < L1) or (lam >= 0.01 and NFr < L2):
-            pattern = "segregated"
-        elif lam >= 0.01 and L2 <= NFr <= L3:
-            pattern = "transition"
-        elif (0.01 <= lam < 0.4 and L3 < NFr <= L1) or (lam >= 0.4 and L3 < NFr <= L4):
-            pattern = "intermittent"
+        if theta_deg > 70:
+            # Vertical: drift-flux holdup
+            sigma = 30.0
+            v_d = 1.53 * (32.2 * sigma * 0.0000685 * max(rho_l - rho_g, 1.0) / max(rho_l ** 2, 1.0)) ** 0.25
+            HL = v_sl / max(1.2 * v_m + v_d, 1e-6)
+            HL = min(max(HL, lam * 0.5), 1.0)
         else:
-            pattern = "distributed"
-        coef = {"segregated": (0.98, 0.4846, 0.0868),
-                "intermittent": (0.845, 0.5351, 0.0173),
-                "distributed": (1.065, 0.5824, 0.0609)}
-        def holdup_horizontal(pat):
-            a, b, c = coef[pat]
-            return a * lam_c ** b / max(NFr, 1e-6) ** c
-        if pattern == "transition":
-            A_tr = (L3 - NFr) / (L3 - L2) if L3 > L2 else 0.0
-            HL0 = A_tr * holdup_horizontal("segregated") + (1 - A_tr) * holdup_horizontal("intermittent")
-            pat_c = "intermittent"
-        else:
-            HL0 = holdup_horizontal(pattern)
-            pat_c = pattern
-        HL0 = max(HL0, lam)  # holdup cannot be below no-slip fraction
-        # Inclination correction, uphill
-        sigma = 30.0  # dynes/cm, typical oil-gas
-        Nlv = 1.938 * v_sl * (rho_l / sigma) ** 0.25
-        ccoef = {"segregated": (0.011, -3.768, 3.539, -1.614),
-                 "intermittent": (2.96, 0.305, -0.4473, 0.0978),
-                 "distributed": (0.0, 0.0, 0.0, 0.0)}
-        d, e, f_, g_ = ccoef[pat_c]
-        if d > 0:
-            C = (1 - lam) * np.log(max(d * lam_c ** e * max(Nlv, 1e-6) ** f_ * max(NFr, 1e-6) ** g_, 1e-12))
-            C = max(C, 0.0)
-        else:
-            C = 0.0
-        th = np.radians(theta_deg)
-        psi = 1 + C * (np.sin(1.8 * th) - (1.0 / 3.0) * np.sin(1.8 * th) ** 3)
-        HL = HL0 * psi
-        if theta_deg > 80:
-            HL = HL * 0.924  # Payne correction for vertical flow
-        HL = min(max(HL, lam), 1.0)
+            # Inclined: Beggs-Brill
+            NFr = v_m ** 2 / (32.2 * D_ft) if D_ft > 0 else 0.0
+            lam_c = max(lam, 1e-6)
+            L1 = 316 * lam_c ** 0.302
+            L2 = 0.0009252 * lam_c ** -2.4684
+            L3 = 0.10 * lam_c ** -1.4516
+            L4 = 0.5 * lam_c ** -6.738
+            if (lam < 0.01 and NFr < L1) or (lam >= 0.01 and NFr < L2):
+                pattern = "segregated"
+            elif lam >= 0.01 and L2 <= NFr <= L3:
+                pattern = "transition"
+            elif (0.01 <= lam < 0.4 and L3 < NFr <= L1) or (lam >= 0.4 and L3 < NFr <= L4):
+                pattern = "intermittent"
+            else:
+                pattern = "distributed"
+            coef = {"segregated": (0.98, 0.4846, 0.0868),
+                    "intermittent": (0.845, 0.5351, 0.0173),
+                    "distributed": (1.065, 0.5824, 0.0609)}
+            def holdup_horizontal(pat):
+                a, b, c = coef[pat]
+                return a * lam_c ** b / max(NFr, 1e-6) ** c
+            if pattern == "transition":
+                A_tr = (L3 - NFr) / (L3 - L2) if L3 > L2 else 0.0
+                HL0 = A_tr * holdup_horizontal("segregated") + (1 - A_tr) * holdup_horizontal("intermittent")
+                pat_c = "intermittent"
+            else:
+                HL0 = holdup_horizontal(pattern)
+                pat_c = pattern
+            HL0 = max(HL0, lam)
+            sigma = 30.0
+            Nlv = 1.938 * v_sl * (rho_l / sigma) ** 0.25
+            ccoef = {"segregated": (0.011, -3.768, 3.539, -1.614),
+                     "intermittent": (2.96, 0.305, -0.4473, 0.0978),
+                     "distributed": (0.0, 0.0, 0.0, 0.0)}
+            d, e, f_, g_ = ccoef[pat_c]
+            if d > 0:
+                C = (1 - lam) * np.log(max(d * lam_c ** e * max(Nlv, 1e-6) ** f_ * max(NFr, 1e-6) ** g_, 1e-12))
+                C = max(C, 0.0)
+            else:
+                C = 0.0
+            th = np.radians(theta_deg)
+            psi = 1 + C * (np.sin(1.8 * th) - (1.0 / 3.0) * np.sin(1.8 * th) ** 3)
+            HL = HL0 * psi
+            HL = min(max(HL, lam), 1.0)
         rho_s = rho_l * HL + rho_g * (1 - HL)
-        # Friction: Moody no-slip x Beggs-Brill two-phase multiplier
         mu_l = max(mu_o * (1 - fw) + 1.0 * fw, 0.2)
         mu_ns_cps = mu_l * lam + 0.02 * (1 - lam)
         Re = rho_ns * max(v_m, 0.01) * D_ft / max(mu_ns_cps * 0.000672, 1e-9)
         if Re < 2000:
             f_ns = 64.0 / max(Re, 1.0)
         else:
-            f_ns = (-1.8 * np.log10((roughness_ft / D_ft / 3.7) ** 1.11 + 6.9 / Re)) ** -2  # Haaland, Darcy
+            f_ns = (-1.8 * np.log10((roughness_ft / D_ft / 3.7) ** 1.11 + 6.9 / Re)) ** -2
         y = lam / max(HL ** 2, 1e-9)
         if 1.0 < y < 1.2:
             s = np.log(2.2 * y - 1.2)
