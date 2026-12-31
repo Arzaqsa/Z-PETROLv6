@@ -300,8 +300,7 @@ def sidebar_global_well():
         st.session_state["active_GW"] = GW
     return active, GW, mode_chain
 def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=None):
-    # v9.6: fixed table layout + normal pressure axis + FULL axis to AOF
-    # (scientific IPR presentation, no operating-region zoom).
+    # v9.6: fixed table layout + normal pressure axis + FULL axis to AOF.
     from datetime import datetime
     import html as _html
     import math as _math
@@ -469,7 +468,6 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
                 all_y = [y for _, _, ys in series for y in ys] + ([op[1]] if op else []) + ([pt] if pt else [])
                 if all_x and all_y and max(all_x) > 0 and max(all_y) > 0:
                     W, H, L, R, T, B = 620, (175 if diag_items else 215), 50, 10, 18, 28
-                    # Full scientific axis: 0 to AOF / full curve, no zoom.
                     raw_xmax = max(all_x)
                     step = 10 ** _math.floor(_math.log10(raw_xmax)) / 2.0 if raw_xmax > 0 else 500.0
                     xmax = _math.ceil(raw_xmax / step) * step
@@ -493,7 +491,7 @@ def download_report(well_name, page_name, GW, results_dict, df_curve, diagnosis=
                             pb = float(GW.get("Pb", 0))
                             if 0 < pb < ymax:
                                 ly = min(max(Y(pb) - 4, T + 8), H - B - 4)
-                                pb_line = f'<line x1="{L}" y1="{Y(pb):.1f}" x2="{W-R}" y2="{Y(pb):.1f}" stroke="#16A34A" stroke-dasharray="5,4" /><text x="{L+4}" y="{ly:.1f}" font-size="9" fill="#16A34A">Pb = {pb:,.0f} psi</text>'
+                                pb_line = f'<line x1="{L}" y1="{Y(pb):.1f}" x2="{W-R}" y2="{Y(pb):.1f}" stroke="#16A34A" stroke-dasharray="5,4" /><text x="{W-R-4}" y="{ly:.1f}" font-size="9" fill="#16A34A" text-anchor="end">Pb = {pb:,.0f} psi</text>'
                         except Exception:
                             pass
                     tdh_line = f'<line x1="{L}" y1="{Y(op[1]):.1f}" x2="{W-R}" y2="{Y(op[1]):.1f}" stroke="#D97706" stroke-dasharray="5,4" /><text x="{W-R-2}" y="{min(max(Y(op[1])-4, T+8), H-B-4):.1f}" font-size="9" fill="#D97706" text-anchor="end">TDH = {op[1]:,.0f} ft</text>' if is_zesp and op else ""
