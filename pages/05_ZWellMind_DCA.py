@@ -16,7 +16,7 @@ from datetime import datetime, timedelta
 import sys, os
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from core_physics import vogel_q, vogel_pwf, blind_pi, PVT_CORRELATIONS
-from utils import check_password, sidebar_global_well, get_chain_pi, download_report
+from utils import check_password, sidebar_global_well, get_chain_pi, download_report, get_chain_nodal, chain_enabled
 from scipy.optimize import curve_fit
 
 st.set_page_config(page_title="Z WellMind AI | Z-PETROL v9", layout="wide", page_icon="🧠")
@@ -57,10 +57,9 @@ else:
         re_rw if re_rw > 1 else 2000.0, T_res_gw, API_GW, gas_gravity_gw, GOR_GW,
         corr=pvt_corr, lab_Bo=lab_Bo, lab_mu=lab_mu)
 
-chain_ok = st.session_state.get("chain_well_key") == well_key
-Pwf_global_raw = st.session_state.get("chain_Pwf_nodal", None) if chain_ok else None
-if Pwf_global_raw is not None:
-    Pwf_global, Pwf_source = float(Pwf_global_raw), "Z2/ZPro Chain"
+_rec = get_chain_nodal(well_key, GW, pvt_choice, PI_used, has_test)
+if _rec is not None:
+    Pwf_global, Pwf_source = float(_rec["Pwf_nodal"]), f"{_rec['source']} Chain"
 elif has_test:
     Pwf_global, Pwf_source = float(Pwf_test), "GW Pwf_test"
 else:
