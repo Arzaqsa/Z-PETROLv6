@@ -1,21 +1,21 @@
-# pages/04_ZESP_Design.py - ZESP v9.2 | Z-PETROL v9
+# pages/04_ZESP_Design.py - ZESP v9.3 | Z-PETROL v9
 # RULES:
 # 1. Q Design = Q Target OIL (Engineer Choice), NOT Q Nodal forced.
-# 2. Pump rate / BEP / friction / power use TOTAL LIQUID:
-#    Q_liq = Q_oil / (1 - WC/100). IPR Q = OIL always.
+# 2. Pump rate / BEP / friction / power use TOTAL LIQUID.
 # 3. If well flows: default = Q_nodal. If dead: default = Q_test. NEVER 0.
 # 4. Chain PI checked against THIS well_key.
 # 5. PIP uses real SG_mix gradient, NOT 0.35 fixed.
 # 6. TDH: No friction cap. Motor Eff applied ONCE.
-# 7. Pump curve normalized /0.55, Head @ BEP = Head_per_Stage @ BEP exactly.
-# 8. Blind run (Q_test=0): untuned PI from file, tuned Chain PI ignored.
+# 7. Pump curve normalized /0.55, Head @ BEP = Head_per_Stage @ BEP.
+# 8. Blind / no Z1: PI computed HERE via blind_pi() with this page's
+#    own PVT choice. Never a stale PI from the well file.
 import streamlit as st
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 import sys, os
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from core_physics import vogel_q, vogel_pwf, vogel_aof, pvt_at, validate_well_inputs, get_model_recommendation
+from core_physics import vogel_q, vogel_pwf, vogel_aof, pvt_at, validate_well_inputs, get_model_recommendation, blind_pi, PVT_CORRELATIONS
 from utils import check_password, sidebar_global_well, get_chain_pi, download_report
 
 st.set_page_config(page_title="ZESP - ESP Design | Z-PETROL v9", layout="wide", page_icon="⚡")
@@ -31,7 +31,6 @@ def _pos(key, default):
     return float(v if v > 0 else default)
 Pr = _f("Pr", 3200); Pb = _f("Pb", 2500)
 Q_test = _f("Q_test", 0)
-# FIX: no invented Pwf. Zero = no test point (blind run).
 Pwf_test = _f("Pwf_test", 0)
 has_test = Q_test > 0 and Pwf_test > 0
 GOR = _f("GOR", 800); API = _f("API", 35)
@@ -40,29 +39,40 @@ Tubing_ID_GW = _pos("Tubing_ID", 2.875)
 THP_GW = _pos("THP", 150)
 field = str(GW.get("field", "Alif"))
 well_key = f"{field}|{active}"
+T_res_gw = _pos("T_F", 180)
+gas_gravity_gw = _pos("gas_gravity", 0.75)
 
 errs = validate_well_inputs(Pr, Pb, Q_test, Pwf_test, GOR, API, WC, Depth)
 has_error = any(l == "ERROR" for l, _ in errs)
 
+# --- ZESP independent PVT choice (does not depend on Z1/Z2/ZPro) ---
+with st.sidebar:
+    st.header("ZESP - PVT")
+    pvt_choice = st.radio(
+        "PVT Correlation", list(PVT_CORRELATIONS) + ["Lab PVT (Bo/mu Manual)"],
+        index=0, key=f"zesp_pvt_{well_key}",
+        help="Correlation computes Bo/mu for any well. Lab uses Bo/mu from well file.")
+    st.markdown("---")
+pvt_corr = pvt_choice if pvt_choice in PVT_CORRELATIONS else "Vasquez-Beggs"
+lab_Bo = _pos("Bo", 0) if pvt_choice.startswith("Lab") else None
+lab_mu = _pos("mu_o", 0) if pvt_choice.startswith("Lab") else None
+
 chain_pi = get_chain_pi(well_key=well_key)
 chain_ok = st.session_state.get("chain_well_key") == well_key
-# FIX: tuned Chain PI only when a test point is present.
+# Tuned Chain PI only when a test point is present AND Z1 was run.
 if has_test and chain_pi is not None and chain_pi > 0:
     PI_used = float(chain_pi)
     PI_source = "Z1 Tuned"
     S_tuned = float(st.session_state.get("chain_S_tuned", GW.get("S", 5.0))) if chain_ok else _f("S", 5.0)
-elif not has_test:
-    PI_used = _f("PI_manual", _f("PI", 0.8))
-    PI_source = "Blind - Darcy PI from file"
-    S_tuned = _f("S", 5.0)
 else:
-    PI_used = _f("PI_manual", _f("PI", 0.8))
-    PI_source = "GW Manual (Z1 NOT run)"
+    kh = _f("kh", 1500)
+    re_rw = _f("re_rw", 2000) if _f("re_rw", 2000) > 1 else 2000.0
+    PI_used, Bo_pi, mu_pi, PI_source = blind_pi(
+        Pr, Pb, kh, _f("S", 5.0), re_rw, T_res_gw, API, gas_gravity_gw, GOR,
+        corr=pvt_corr, lab_Bo=lab_Bo, lab_mu=lab_mu)
     S_tuned = _f("S", 5.0)
 model_name = get_model_recommendation(Pr, Pb)
 
-# FIX: use chain Q_nodal only if it was computed in the same mode
-# (tuned nodal must not leak into a blind design, and vice versa).
 chain_mode_ok = chain_ok and st.session_state.get("chain_nodal_has_test", has_test) == has_test
 Q_nodal_raw = st.session_state.get("chain_Q_nodal", None) if chain_mode_ok else None
 Q_nodal = float(Q_nodal_raw) if Q_nodal_raw is not None else float(Q_test)
@@ -98,7 +108,7 @@ st.markdown(f"""
 
 st.markdown(f"""
 <div style="background:#F1F5F9; padding:10px 14px; border-radius:8px; border-left:4px solid #1E3A8A; font-size:13px; margin:12px 0;">
-  <b>Source:</b> {mode_chain} &nbsp;|&nbsp; <b>PI Source:</b> {PI_source} &nbsp;|&nbsp; <b>Q Design Source:</b> {Q_source} &nbsp;|&nbsp; <b>Model:</b> {model_name} &nbsp;|&nbsp; <b>Version:</b> v9.2
+  <b>Source:</b> {mode_chain} &nbsp;|&nbsp; <b>PI Source:</b> {PI_source} &nbsp;|&nbsp; <b>Q Design Source:</b> {Q_source} &nbsp;|&nbsp; <b>Model:</b> {model_name} &nbsp;|&nbsp; <b>Version:</b> v9.3
 </div>
 """, unsafe_allow_html=True)
 
@@ -109,11 +119,11 @@ for level, msg in errs:
         st.warning(msg)
 if has_error:
     st.stop()
-if PI_source.startswith("GW Manual"):
-    st.warning("Z1 not run for this well. PI is Manual. Run Z1 first for tuned PI.")
+if has_test and PI_source != "Z1 Tuned":
+    st.warning("Test point present but Z1 not run: PI is untuned Darcy. Run Z1 first for tuned PI.")
 
 fw = max(0.0, min(1.0, WC / 100.0))
-_esp_sig = (well_key, THP_GW, Tubing_ID_GW, round(Q_default), Depth, has_test)
+_esp_sig = (well_key, THP_GW, Tubing_ID_GW, round(Q_default), Depth, has_test, pvt_choice, round(PI_used, 3))
 if st.session_state.get("esp_sig") != _esp_sig:
     st.session_state["esp_sig"] = _esp_sig
     st.session_state["esp_Q"] = float(Q_default)
@@ -153,7 +163,7 @@ SG_mix = (1 - fw) * gamma_o + fw * 1.0
 grad_mix = 0.433 * SG_mix
 PIP = max(50.0, Pwf_design - delta_depth * grad_mix)
 
-pvt = pvt_at(PIP, T_res, API, gas_gravity, GOR, Pb=Pb)
+pvt = pvt_at(PIP, T_res, API, gas_gravity, GOR, Pb=Pb, corr=pvt_corr)
 Bo, mu_o = pvt["Bo"], pvt["mu_o"]
 Rs_pip = pvt["Rs"]
 
@@ -219,7 +229,7 @@ with c3b:
     st.markdown(_kpi("BHP Shaft", f"{BHP_shaft:.1f}", "HP - Shaft Power"), unsafe_allow_html=True)
 with c4b:
     st.markdown(_kpi("Amps (Corrected)", f"{amps:.1f}", "A - Motor Current"), unsafe_allow_html=True)
-st.caption(f"Friction = {h_f:.0f} ft (NO cap) | SG_mix={SG_mix:.2f} | Grad_mix={grad_mix:.3f} psi/ft | Bo={Bo:.3f} | Rs@PIP={Rs_pip:.0f} | HHP={HHP:.1f} | kW elec={kW_elec:.1f} | Pump at {x*100:.0f}% of BEP | Source: {Q_source}")
+st.caption(f"Friction = {h_f:.0f} ft (NO cap) | SG_mix={SG_mix:.2f} | Grad_mix={grad_mix:.3f} psi/ft | PVT {pvt_choice} | Bo={Bo:.3f} | mu={mu_o:.3f} | Rs@PIP={Rs_pip:.0f} | HHP={HHP:.1f} | kW elec={kW_elec:.1f} | Pump at {x*100:.0f}% of BEP | Source: {Q_source}")
 if x < 0.6 or x > 1.2:
     st.warning(f"Pump operating at {x*100:.0f}% of BEP - Outside 60-120% range. Select different pump size.")
 if amps > 100:
@@ -250,6 +260,7 @@ results = {
     "Q_Nodal_from_ZPro_bpd": float(Q_nodal),
     "PI_from_Z1": float(PI_used),
     "PI_Source": PI_source,
+    "PVT": pvt_choice,
     "Skin_Tuned": float(S_tuned),
     "Pwf_Design_psi": float(Pwf_design),
     "PIP_psi": float(PIP),
@@ -277,4 +288,4 @@ GW_report = dict(GW)
 GW_report["Pwf"] = float(Pwf_test)
 GW_report["THP"] = float(pwh_input)
 download_report(active, "ZESP", GW_report, results, df)
-st.caption("© 2026 Eng. Arzaq Al-Tairy | ZESP v9.2 | Z-PETROL v9")
+st.caption("© 2026 Eng. Arzaq Al-Tairy | ZESP v9.3 | Z-PETROL v9")
