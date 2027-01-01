@@ -4,7 +4,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import sys, os
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from core_physics import vogel_pwf, vogel_aof, vlp_pwf_segmented, validate_well_inputs, get_model_recommendation
+from core_physics import vogel_pwf, vogel_aof, vlp_pwf_segmented, validate_well_inputs, get_model_recommendation, blind_pi, PVT_CORRELATIONS
 from utils import check_password, sidebar_global_well, get_chain_pi, download_report
 st.set_page_config(page_title="ZPro - Nodal + Sensitivity | Z-PETROL v9", layout="wide", page_icon="🎯")
 if not check_password():
@@ -32,19 +32,33 @@ pwh_input = _pos("THP", 150)
 MD_ft = _pos("MD", Depth)
 errs = validate_well_inputs(Pr, Pb, Q_test, Pwf_test, GOR, API, WC, Depth)
 has_error = any(l == "ERROR" for l, _ in errs)
+
+# --- ZPro independent PVT choice (does not depend on Z1/Z2) ---
+with st.sidebar:
+    st.markdown("---")
+    st.header("ZPro - PVT")
+    pvt_choice = st.radio(
+        "PVT Correlation", list(PVT_CORRELATIONS) + ["Lab PVT (Bo/mu Manual)"],
+        index=0, key=f"zpro_pvt_{well_key}",
+        help="Correlation computes Bo/mu for any well. Lab uses Bo/mu from well file.")
+pvt_corr = pvt_choice if pvt_choice in PVT_CORRELATIONS else "Vasquez-Beggs"
+lab_Bo = _pos("Bo", 0) if pvt_choice.startswith("Lab") else None
+lab_mu = _pos("mu_o", 0) if pvt_choice.startswith("Lab") else None
+
 chain_pi = get_chain_pi(well_key=well_key)
-# FIX: tuned Chain PI only when a test point is present.
-# Blind run uses untuned PI from the well file.
+# Tuned Chain PI only when a test point is present AND Z1 was run.
+# Otherwise this page computes untuned Darcy PI itself via blind_pi()
+# - never a stale PI from the well file.
 if has_test and chain_pi is not None and chain_pi > 0:
     PI_used, PI_source, PI_source_display = float(chain_pi), "Z1 Tuned", "Z1 Tuned"
     S_tuned = float(st.session_state.get("chain_S_tuned", GW.get("S", 5.0))) if st.session_state.get("chain_well_key") == well_key else _f("S", 5.0)
-elif not has_test:
-    PI_used = _f("PI_manual", _f("PI", 0.8))
-    PI_source, PI_source_display = "Blind - Darcy PI from file", "Blind - Untuned PI"
-    S_tuned = _f("S", 5.0)
 else:
-    PI_used = _f("PI_manual", _f("PI", 0.8))
-    PI_source, PI_source_display = "GW Manual (Z1 NOT run)", "Manual - Run Z1 First"
+    kh = _f("kh", 1500)
+    re_rw = _f("re_rw", 2000) if _f("re_rw", 2000) > 1 else 2000.0
+    PI_used, Bo_used, mu_used, PI_source = blind_pi(
+        Pr, Pb, kh, _f("S", 5.0), re_rw, T_res, API, gas_gravity, GOR,
+        corr=pvt_corr, lab_Bo=lab_Bo, lab_mu=lab_mu)
+    PI_source_display = PI_source
     S_tuned = _f("S", 5.0)
 model_name = get_model_recommendation(Pr, Pb)
 Q_nodal_Z2 = st.session_state.get("chain_Q_nodal", None) if st.session_state.get("chain_well_key") == well_key else None
@@ -74,15 +88,15 @@ for level, msg in errs:
         st.warning(msg)
 if has_error:
     st.stop()
-if PI_source.startswith("GW Manual"):
-    st.warning("Z1 not run for this well. PI is Manual. Run Z1 first for tuned PI.")
+if has_test and PI_source != "Z1 Tuned":
+    st.warning("Test point present but Z1 not run: PI is untuned Darcy. Run Z1 first for tuned PI.")
 if pwh_input <= 0:
     st.warning("THP = 0 is not physical. Correct it in section 3 in the sidebar.")
 with st.sidebar:
     st.markdown("---")
     st.header("ZPro - VLP Boundary (Read Only)")
     st.caption(f"THP {pwh_input:.0f} psi | Tubing {tubing_id:.3f} in | MD {MD_ft:.0f} ft")
-    st.caption(f"T_res {T_res:.0f} F | Gas Gravity {gas_gravity:.2f}")
+    st.caption(f"T_res {T_res:.0f} F | Gas Gravity {gas_gravity:.2f} | PVT {pvt_choice}")
     st.caption("Edit in section 3 above. Same values in Z2 / ZESP.")
     st.markdown("---")
     st.header("Sensitivity - Display Only")
@@ -91,7 +105,7 @@ with st.sidebar:
     st.caption("By Arzaq Altairy")
 def vlp_at_q_oil(q_oil, pwh):
     q_liq = q_oil / max(1.0 - WC / 100.0, 0.01)
-    return vlp_pwf_segmented(q_liq, pwh, Depth, T_res, API, gas_gravity, GOR, WC, tubing_id, MD_ft=MD_ft, Pb=Pb)
+    return vlp_pwf_segmented(q_liq, pwh, Depth, T_res, API, gas_gravity, GOR, WC, tubing_id, MD_ft=MD_ft, Pb=Pb, corr=pvt_corr)
 def solve_nodal(pwh):
     Q_grid = np.linspace(0, AOF if AOF > 0 else 100, 60)
     P_inflow = np.array([vogel_pwf(Pr, Pb, PI_used, q) for q in Q_grid])
@@ -135,7 +149,6 @@ st.session_state["chain_Q_nodal"] = float(Q_nodal)
 st.session_state["chain_Pwf_nodal"] = float(Pwf_nodal)
 st.session_state["chain_VLP_Pwh"] = float(pwh_input)
 st.session_state["chain_well_key"] = well_key
-# FIX: tag nodal result so ZESP knows if it came from a blind run
 st.session_state["chain_nodal_has_test"] = bool(has_test)
 c1, c2, c3, c4 = st.columns(4)
 with c1:
@@ -158,7 +171,7 @@ if "NO FLOW" in nodal_status:
 elif "SOLVED" not in nodal_status:
     st.warning(f"Nodal: {nodal_status} - Check Pwh / Tubing.")
 if Q_nodal_Z2 is not None and abs(float(Q_nodal_Z2) - Q_nodal) > 1:
-    st.warning(f"ZPro Q_nodal ({Q_nodal:.0f}) differs from Z2 ({float(Q_nodal_Z2):.0f}) for same well and boundary. This should not happen - report it.")
+    st.warning(f"ZPro Q_nodal ({Q_nodal:.0f}) differs from Z2 ({float(Q_nodal_Z2):.0f}). Check both pages use same PVT choice.")
 st.markdown('<div class="sec-title">NODAL + SENSITIVITY - IPR vs VLP</div>', unsafe_allow_html=True)
 fig = go.Figure()
 fig.add_trace(go.Scatter(x=Q_disp[1:], y=P_in_disp[1:], mode="lines", name="IPR (Vogel)", line=dict(color="#1E3A8A", width=3)))
@@ -189,11 +202,11 @@ st.caption("Sensitivity is display only. It does NOT change PI, Q_nodal base, or
 st.markdown('<div class="sec-title">NODAL TABLE</div>', unsafe_allow_html=True)
 df = pd.DataFrame({"Q Oil (bpd)": np.round(Q_disp, 0), "P_Inflow Vogel (psi)": np.round(P_in_disp, 0), "P_VLP Base (psi)": np.round(P_vlp_disp, 0)})
 st.dataframe(df.iloc[::3], use_container_width=True, hide_index=True)
-st.caption("Method: IPR Vogel | VLP core_physics (Drift-Flux vertical / Beggs-Brill inclined), Q_liq = Q_oil/(1-WC), MD + Pb passed | Operating = Intersection, bisection refined, identical to Z2 | Sensitivity display only")
-results = {"PI_from_Z1": float(PI_used), "PI_Source": PI_source, "Skin_Tuned": float(S_tuned), "AOF": float(AOF), "Q_Nodal": float(Q_nodal), "Pwf_Nodal": float(Pwf_nodal), "Nodal_Status": nodal_status, "Gap_to_Test": float(gap), "VLP_at_Qtest_psi": float(P_vlp_test), "VLP_Error_psi": float(vlp_err_psi), "Tubing_ID": float(tubing_id), "Pwh_THP": float(pwh_input), "T_res": float(T_res), "Regime": "Darcy + Vogel (Composite) - Undersaturated" if Pr > Pb else "Pure Vogel - Saturated"}
+st.caption(f"Method: IPR Vogel | PVT {pvt_choice} | VLP core_physics (Drift-Flux vertical / Beggs-Brill inclined), Q_liq = Q_oil/(1-WC) | Sensitivity display only")
+results = {"PI_from_Z1": float(PI_used), "PI_Source": PI_source, "PVT": pvt_choice, "Skin_Tuned": float(S_tuned), "AOF": float(AOF), "Q_Nodal": float(Q_nodal), "Pwf_Nodal": float(Pwf_nodal), "Nodal_Status": nodal_status, "Gap_to_Test": float(gap), "VLP_at_Qtest_psi": float(P_vlp_test), "VLP_Error_psi": float(vlp_err_psi), "Tubing_ID": float(tubing_id), "Pwh_THP": float(pwh_input), "T_res": float(T_res), "Regime": "Darcy + Vogel (Composite) - Undersaturated" if Pr > Pb else "Pure Vogel - Saturated"}
 GW_report = dict(GW)
 GW_report["Pwf"] = float(Pwf_test)
 GW_report["THP"] = float(pwh_input)
 download_report(active, "ZPro", GW_report, results, df.iloc[1:].reset_index(drop=True))
 st.download_button("Download Sensitivity Table (.csv)", data=df_sens.to_csv(index=False).encode("utf-8"), file_name=f"{active}_ZPro_Sensitivity.csv", mime="text/csv", use_container_width=True, key="dl_zpro_sens")
-st.caption("© 2026 Eng. Arzaq Al-Tairy | ZPro v9.2 | Z-PETROL")
+st.caption("© 2026 Eng. Arzaq Al-Tairy | ZPro v9.3 | Z-PETROL")
