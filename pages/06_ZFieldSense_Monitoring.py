@@ -13,7 +13,7 @@ import plotly.graph_objects as go
 import sys, os
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from core_physics import darcy_pi, vogel_q, vogel_pwf, vogel_aof, tune_skin, pvt_at, validate_well_inputs, get_model_recommendation, blind_pi, PVT_CORRELATIONS
-from utils import check_password, sidebar_global_well, get_chain_pi, download_report
+from utils import check_password, sidebar_global_well, get_chain_pi, download_report, get_chain_nodal, chain_enabled
 
 st.set_page_config(page_title="Z FieldSense - Monitoring | Z-PETROL v9", layout="wide", page_icon="📡")
 if not check_password():
@@ -48,7 +48,7 @@ lab_Bo = _f("Bo", 0) if pvt_choice.startswith("Lab") else None
 lab_mu = _f("mu_o", 0) if pvt_choice.startswith("Lab") else None
 
 chain_pi = get_chain_pi(well_key=well_key)
-chain_ok = st.session_state.get("chain_well_key") == well_key
+chain_ok = chain_enabled() and st.session_state.get("chain_well_key") == well_key
 if has_test and chain_pi is not None and chain_pi > 0:
     PI_used, PI_source = float(chain_pi), "Z1 Tuned"
 else:
@@ -58,9 +58,9 @@ else:
         re_rw_gw if re_rw_gw > 1 else 2000.0, T_res_gw, API, gas_gravity_gw, GOR,
         corr=pvt_corr, lab_Bo=lab_Bo, lab_mu=lab_mu)
 S_tuned = float(st.session_state.get("chain_S_tuned", GW.get("S", 5.0))) if chain_ok and has_test else _f("S", 5.0)
-chain_mode_ok = chain_ok and st.session_state.get("chain_nodal_has_test", has_test) == has_test
-Q_nodal_raw = st.session_state.get("chain_Q_nodal", None) if chain_mode_ok else None
-Pwf_nodal_raw = st.session_state.get("chain_Pwf_nodal", None) if chain_mode_ok else None
+_rec = get_chain_nodal(well_key, GW, pvt_choice, PI_used, has_test)
+Q_nodal_raw = _rec["Q_nodal"] if _rec else None
+Pwf_nodal_raw = _rec["Pwf_nodal"] if _rec else None
 Q_nodal = float(Q_nodal_raw) if Q_nodal_raw is not None else float(Q_test)
 model_name = get_model_recommendation(Pr, Pb)
 
