@@ -151,7 +151,10 @@ for a in alerts:
 if has_error:
     st.stop()
 if has_test and well_type != "GAS" and PI_source != "Z1 Tuned":
-    st.warning("WARN: Test point present but Z1 not run - PI is untuned Darcy")
+    if chain_enabled():
+        st.warning("WARN: Test point present but Z1 not run - PI is untuned Darcy")
+    else:
+        st.warning("Standalone - Chain PI not used: PI is untuned Darcy computed on this page.")
 with st.sidebar:
     st.markdown("---")
     st.header("Z2 - VLP Boundary (Read Only)")
