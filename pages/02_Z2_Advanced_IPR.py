@@ -5,7 +5,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import sys, os
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from core_physics import vogel_pwf, vogel_aof, vlp_pwf_segmented, validate_well_inputs, get_model_recommendation
+from core_physics import vogel_pwf, vogel_aof, vlp_pwf_segmented, validate_well_inputs, get_model_recommendation, darcy_pi, pvt_at
 from utils import check_password, sidebar_global_well, get_chain_pi, download_report
 st.set_page_config(page_title="Z2 - Advanced IPR + Nodal | Z-PETROL v9", layout="wide", page_icon="📈")
 if not check_password():
@@ -90,13 +90,24 @@ has_error = any(l == "ERROR" for l, _ in errs) or any(a.startswith("ERROR") for 
 chain_pi = get_chain_pi(well_key=well_key)
 chain_ok = st.session_state.get("chain_well_key") == well_key
 # FIX: Chain (tuned) PI is used ONLY when a test point is present.
-# Blind run (Q_test=0) uses the untuned PI from the well file,
-# even if an old tuned Chain PI is still in the session.
+# Blind run (Q_test=0) computes untuned Darcy PI here, respecting
+# the Lab PVT toggle set in Z1, instead of reading a stale PI
+# from the well file.
 if has_test and chain_pi is not None and chain_pi > 0 and well_type != "GAS":
     PI_used, PI_source, PI_source_display = float(chain_pi), "Z1 Tuned", "Z1 Tuned"
     S_tuned = float(st.session_state.get("chain_S_tuned", GW.get("S", 5.0))) if chain_ok else _f("S", 5.0)
 elif not has_test and well_type != "GAS":
-    PI_used, PI_source, PI_source_display = _f("PI_manual", _f("PI", 0.8)), "Blind - Darcy PI from file", "Blind - Untuned PI"
+    kh = _f("kh", 1500)
+    re_rw = _f("re_rw", 2000) if _f("re_rw", 2000) > 1 else 2000.0
+    pvt = pvt_at(Pb if Pr > Pb else Pr, T_res, API, gas_gravity, GOR, Pb=Pb)
+    if st.session_state.get(f"z1_lab_pvt_{well_key}", False):
+        Bo = _pos("Bo", pvt["Bo"]); mu_o = _pos("mu_o", pvt["mu_o"])
+        pvt_src = "Lab PVT"
+    else:
+        Bo, mu_o = pvt["Bo"], pvt["mu_o"]
+        pvt_src = "Vasquez-Beggs"
+    PI_used = darcy_pi(kh, Bo, mu_o, re_rw, _f("S", 5.0))
+    PI_source = PI_source_display = f"Blind - Darcy PI ({pvt_src}: Bo={Bo:.3f}, mu={mu_o:.3f})"
     S_tuned = _f("S", 5.0)
 else:
     PI_used, PI_source, PI_source_display = _f("PI_manual", _f("PI", 0.8)), "GW Manual (Z1 NOT run)", "Manual - Run Z1 First"
@@ -274,4 +285,4 @@ GW_report = dict(GW)
 GW_report["Pwf"] = float(Pwf_test)
 GW_report["THP"] = float(pwh_input)
 download_report(active, "Z2", GW_report, results, df.iloc[1:].reset_index(drop=True))
-st.caption("© 2026 Eng. Arzaq Al-Tairy | Z2 v9.3 | Z-PETROL")
+st.caption("© 2026 Eng. Arzaq Al-Tairy | Z2 v9.4 | Z-PETROL")
