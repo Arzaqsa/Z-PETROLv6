@@ -5,7 +5,7 @@ import plotly.graph_objects as go
 import sys, os
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from core_physics import vogel_pwf, vogel_aof, vlp_pwf_segmented, validate_well_inputs, get_model_recommendation, blind_pi, PVT_CORRELATIONS
-from utils import check_password, sidebar_global_well, get_chain_pi, download_report
+from utils import check_password, sidebar_global_well, get_chain_pi, download_report, set_chain_nodal, get_chain_nodal, chain_enabled
 st.set_page_config(page_title="ZPro - Nodal + Sensitivity | Z-PETROL v9", layout="wide", page_icon="🎯")
 if not check_password():
     st.stop()
@@ -46,12 +46,13 @@ lab_Bo = _pos("Bo", 0) if pvt_choice.startswith("Lab") else None
 lab_mu = _pos("mu_o", 0) if pvt_choice.startswith("Lab") else None
 
 chain_pi = get_chain_pi(well_key=well_key)
+chain_ok = chain_enabled() and st.session_state.get("chain_well_key") == well_key
 # Tuned Chain PI only when a test point is present AND Z1 was run.
 # Otherwise this page computes untuned Darcy PI itself via blind_pi()
 # - never a stale PI from the well file.
 if has_test and chain_pi is not None and chain_pi > 0:
     PI_used, PI_source, PI_source_display = float(chain_pi), "Z1 Tuned", "Z1 Tuned"
-    S_tuned = float(st.session_state.get("chain_S_tuned", GW.get("S", 5.0))) if st.session_state.get("chain_well_key") == well_key else _f("S", 5.0)
+    S_tuned = float(st.session_state.get("chain_S_tuned", GW.get("S", 5.0))) if chain_ok else _f("S", 5.0)
 else:
     kh = _f("kh", 1500)
     re_rw = _f("re_rw", 2000) if _f("re_rw", 2000) > 1 else 2000.0
@@ -61,7 +62,8 @@ else:
     PI_source_display = PI_source
     S_tuned = _f("S", 5.0)
 model_name = get_model_recommendation(Pr, Pb)
-Q_nodal_Z2 = st.session_state.get("chain_Q_nodal", None) if st.session_state.get("chain_well_key") == well_key else None
+_rec_prev = get_chain_nodal(well_key, GW, pvt_choice, PI_used, has_test)
+Q_nodal_Z2 = _rec_prev["Q_nodal"] if _rec_prev and _rec_prev.get("source") == "Z2" else None
 st.markdown(f"""
 <style>
     .kpi-card {{ background: white; border: 1px solid #E2E8F0; border-radius: 14px; padding: 16px 18px; box-shadow: 0 2px 10px rgba(0,0,0,0.04); }}
@@ -145,11 +147,10 @@ if _keep.sum() >= 5:
     _last = int(np.where(_keep)[0][-1])
     _keep[:_last + 2] = True
     Q_disp, P_in_disp, P_vlp_disp = Q_disp[_keep], P_in_disp[_keep], P_vlp_disp[_keep]
-st.session_state["chain_Q_nodal"] = float(Q_nodal)
-st.session_state["chain_Pwf_nodal"] = float(Pwf_nodal)
-st.session_state["chain_VLP_Pwh"] = float(pwh_input)
-st.session_state["chain_well_key"] = well_key
-st.session_state["chain_nodal_has_test"] = bool(has_test)
+set_chain_nodal(well_key, GW, pvt_choice, PI_used, has_test,
+                Q_nodal, Pwf_nodal, source="ZPro")
+if chain_enabled():
+    st.session_state["chain_VLP_Pwh"] = float(pwh_input)
 c1, c2, c3, c4 = st.columns(4)
 with c1:
     st.markdown(f'<div class="kpi-card"><div class="kpi-label">PI Used</div><div class="kpi-value">{PI_used:.3f}</div><div class="kpi-sub">bpd/psi • {PI_source_display}</div></div>', unsafe_allow_html=True)
