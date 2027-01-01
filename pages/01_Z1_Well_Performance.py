@@ -6,7 +6,7 @@ import plotly.graph_objects as go
 import sys, os
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from core_physics import darcy_pi, vogel_q, vogel_aof, tune_skin, pvt_at, validate_well_inputs, get_model_recommendation, PVT_CORRELATIONS
-from utils import check_password, sidebar_global_well, set_chain_pi, download_report
+from utils import check_password, sidebar_global_well, set_chain_pi, download_report, chain_enabled
 st.set_page_config(page_title="Z1 - Well Performance | Z-PETROL v9", layout="wide", page_icon="🛢️")
 if not check_password():
     st.stop()
@@ -174,7 +174,7 @@ tune_status_display = {"TUNED_BY_SKIN": "Tuned to Q_test", "NO_TUNING_DARCY": "N
 eff = (Q_test / AOF * 100.0) if AOF > 0 else 0.0
 err_pct = abs(Q_at_Pwf - Q_test) / Q_test * 100.0 if Q_test > 0 else 0.0
 tuning_ok = use_tuning and has_test and abs(Q_at_Pwf - Q_test) <= 1
-if tuning_ok and well_type != "GAS" and PI_used > 0:
+if chain_enabled() and tuning_ok and well_type != "GAS" and PI_used > 0:
     set_chain_pi(float(PI_used), source="Z1", well_key=well_key)
     st.session_state["chain_S_tuned"] = float(S_tuned)
     st.session_state["chain_Bo"] = float(Bo)
@@ -183,11 +183,20 @@ if tuning_ok and well_type != "GAS" and PI_used > 0:
     st.session_state["chain_T_res"] = float(T_res)
     st.session_state["chain_re_rw"] = float(re_rw)
     st.session_state["chain_well_key"] = well_key
-if tuning_ok and well_type == "GAS":
+if chain_enabled() and tuning_ok and well_type == "GAS":
     st.session_state["chain_C_gas"] = float(C_gas)
     st.session_state["chain_n_gas"] = float(n_gas)
     st.session_state["chain_AOF"] = float(AOF)
     st.session_state["chain_well_key"] = well_key
+if chain_enabled() and not tuning_ok:
+    if st.session_state.get("chain_well_key") == well_key:
+        for _k in ["chain_PI", "chain_PI_source", "chain_S_tuned",
+                   "chain_Bo", "chain_mu", "chain_AOF", "chain_T_res",
+                   "chain_re_rw", "chain_C_gas", "chain_n_gas",
+                   "chain_nodal_record", "chain_Q_nodal",
+                   "chain_Pwf_nodal", "chain_VLP_Pwh",
+                   "chain_nodal_has_test"]:
+            st.session_state.pop(_k, None)
 
 q_unit = "Mscf/d" if well_type == "GAS" else "bpd"
 c1, c2, c3, c4 = st.columns(4)
