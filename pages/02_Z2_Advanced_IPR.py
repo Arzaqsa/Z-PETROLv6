@@ -30,8 +30,24 @@ gas_gravity = _pos("gas_gravity", 0.75)
 tubing_id = _pos("Tubing_ID", 2.875)
 pwh_input = _pos("THP", 150)
 MD_ft = _pos("MD", Depth)
+def _render_header(subtitle):
+    st.markdown(f"""
+    <style>
+        .kpi-card {{ background: white; border: 1px solid #E2E8F0; border-radius: 14px; padding: 16px 18px; box-shadow: 0 2px 10px rgba(0,0,0,0.04); }}
+        .kpi-label {{ font-size: 12px; color: #64748B; font-weight: 700; text-transform: uppercase; letter-spacing: 0.6px; }}
+        .kpi-value {{ font-size: 26px; font-weight: 800; color: #0F172A; margin: 4px 0 0 0; }}
+        .kpi-sub {{ font-size: 12px; color: #94A3B8; margin-top: 2px; }}
+        .sec-title {{ background: #1E3A8A; color: white; font-size: 13px; font-weight: 800; padding: 7px 10px; border-radius: 6px; margin: 18px 0 10px 0; }}
+    </style>
+    <div style="background: linear-gradient(135deg,#0F172A 0%,#1E3A8A 55%,#2563EB 100%); padding: 22px 28px; border-radius: 14px; color: white; margin-bottom: 14px;">
+      <h1 style="margin:0; font-size: 28px;">Z2 - Advanced IPR + Nodal</h1>
+      <p style="margin: 6px 0 0 0; opacity: 0.9; font-size: 14px;">{subtitle}</p>
+    </div>
+    """, unsafe_allow_html=True)
 if not str(active).strip() or Pr <= 0:
-    st.error("ERROR: NO WELL LOADED - LOAD DEFAULT WELL OR ENTER DATA")
+    _render_header("No well loaded yet")
+    st.warning("NO WELL LOADED - Open the sidebar, upload a well file or enter manual data.")
+    st.info("Z2 will calculate automatically once a well is loaded.")
     st.stop()
 
 if GOR < 2000:
@@ -112,19 +128,7 @@ elif well_type == "MIXED":
     model_name = "Vogel + Beggs-Brill (Mixed)"
 else:
     model_name = get_model_recommendation(Pr, Pb)
-st.markdown(f"""
-<style>
-    .kpi-card {{ background: white; border: 1px solid #E2E8F0; border-radius: 14px; padding: 16px 18px; box-shadow: 0 2px 10px rgba(0,0,0,0.04); }}
-    .kpi-label {{ font-size: 12px; color: #64748B; font-weight: 700; text-transform: uppercase; letter-spacing: 0.6px; }}
-    .kpi-value {{ font-size: 26px; font-weight: 800; color: #0F172A; margin: 4px 0 0 0; }}
-    .kpi-sub {{ font-size: 12px; color: #94A3B8; margin-top: 2px; }}
-    .sec-title {{ background: #1E3A8A; color: white; font-size: 13px; font-weight: 800; padding: 7px 10px; border-radius: 6px; margin: 18px 0 10px 0; }}
-</style>
-<div style="background: linear-gradient(135deg,#0F172A 0%,#1E3A8A 55%,#2563EB 100%); padding: 22px 28px; border-radius: 14px; color: white; margin-bottom: 14px;">
-  <h1 style="margin:0; font-size: 28px;">Z2 - Advanced IPR + Nodal</h1>
-  <p style="margin: 6px 0 0 0; opacity: 0.9; font-size: 14px;">Well Type: {well_type} &nbsp;|&nbsp; {model_name} &nbsp;|&nbsp; Well: {active} &nbsp;|&nbsp; Field: {field}</p>
-</div>
-""", unsafe_allow_html=True)
+_render_header(f"Well Type: {well_type} &nbsp;|&nbsp; {model_name} &nbsp;|&nbsp; Well: {active} &nbsp;|&nbsp; Field: {field}")
 st.markdown(f"""
 <div style="background:#F1F5F9; padding:10px 14px; border-radius:8px; border-left:4px solid #1E3A8A; font-size:13px; margin:0 0 12px 0;">
   <b>Source:</b> {mode_chain} &nbsp;|&nbsp; <b>Well Type:</b> {well_type} &nbsp;|&nbsp; <b>PI Source:</b> {PI_source_display} &nbsp;|&nbsp; <b>S_tuned:</b> {S_tuned:.2f} &nbsp;|&nbsp; <b>Model:</b> {model_name} &nbsp;|&nbsp; <b>Q_test:</b> {Q_test:.0f} (NOT overwritten)
