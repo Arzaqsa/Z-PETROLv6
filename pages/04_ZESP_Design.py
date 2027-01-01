@@ -120,7 +120,10 @@ for level, msg in errs:
 if has_error:
     st.stop()
 if has_test and PI_source != "Z1 Tuned":
-    st.warning("Test point present but Z1 not run: PI is untuned Darcy. Run Z1 first for tuned PI.")
+    if chain_enabled():
+        st.warning("Test point present but Z1 not run: PI is untuned Darcy. Run Z1 first for tuned PI.")
+    else:
+        st.warning("Standalone - Chain PI not used: PI is untuned Darcy computed on this page.")
 
 fw = max(0.0, min(1.0, WC / 100.0))
 _esp_sig = (well_key, THP_GW, Tubing_ID_GW, round(Q_default), Depth, has_test, pvt_choice, round(PI_used, 3))
