@@ -16,7 +16,7 @@ import plotly.graph_objects as go
 import sys, os
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from core_physics import vogel_q, vogel_pwf, vogel_aof, pvt_at, validate_well_inputs, get_model_recommendation, blind_pi, PVT_CORRELATIONS
-from utils import check_password, sidebar_global_well, get_chain_pi, download_report
+from utils import check_password, sidebar_global_well, get_chain_pi, download_report, get_chain_nodal, chain_enabled
 
 st.set_page_config(page_title="ZESP - ESP Design | Z-PETROL v9", layout="wide", page_icon="⚡")
 if not check_password():
@@ -58,7 +58,7 @@ lab_Bo = _pos("Bo", 0) if pvt_choice.startswith("Lab") else None
 lab_mu = _pos("mu_o", 0) if pvt_choice.startswith("Lab") else None
 
 chain_pi = get_chain_pi(well_key=well_key)
-chain_ok = st.session_state.get("chain_well_key") == well_key
+chain_ok = chain_enabled() and st.session_state.get("chain_well_key") == well_key
 # Tuned Chain PI only when a test point is present AND Z1 was run.
 if has_test and chain_pi is not None and chain_pi > 0:
     PI_used = float(chain_pi)
@@ -73,14 +73,14 @@ else:
     S_tuned = _f("S", 5.0)
 model_name = get_model_recommendation(Pr, Pb)
 
-chain_mode_ok = chain_ok and st.session_state.get("chain_nodal_has_test", has_test) == has_test
-Q_nodal_raw = st.session_state.get("chain_Q_nodal", None) if chain_mode_ok else None
+_rec = get_chain_nodal(well_key, GW, pvt_choice, PI_used, has_test)
+Q_nodal_raw = _rec["Q_nodal"] if _rec else None
 Q_nodal = float(Q_nodal_raw) if Q_nodal_raw is not None else float(Q_test)
-Pwf_nodal = float(st.session_state.get("chain_Pwf_nodal", Pwf_test)) if chain_mode_ok else float(Pwf_test)
+Pwf_nodal = float(_rec["Pwf_nodal"]) if _rec else float(Pwf_test)
 
 if Q_nodal > 50:
     Q_default = float(Q_nodal)
-    Q_source = f"From ZPro Nodal ({Q_nodal:.0f}) - Well flows"
+    Q_source = f"From {_rec['source'] if _rec else 'Q_test'} Nodal ({Q_nodal:.0f}) - Well flows" if _rec else f"From Q_test ({Q_nodal:.0f}) - No valid Chain nodal"
 else:
     Q_default = float(Q_test) if Q_test > 0 else 1200.0
     Q_source = f"From Q_test ({Q_default:.0f}) - Well DEAD naturally, ESP will lift it" if Q_test > 0 else "Default 1200 - No test / no nodal, enter your target"
@@ -203,12 +203,14 @@ BHP_shaft = HHP / max(pump_eff, 0.1) if pump_eff > 0 else 0.0
 kW_elec = BHP_shaft * 0.746 / max(motor_eff, 0.1)
 amps = (kW_elec * 1000) / (np.sqrt(3) * motor_volt * motor_pf) if motor_volt > 0 and motor_pf > 0 else 0.0
 
-st.session_state["chain_ESP_Q"] = float(Q_design)
-st.session_state["chain_ESP_Q_liq"] = float(Q_liq_design)
-st.session_state["chain_ESP_TDH"] = float(TDH)
-st.session_state["chain_ESP_Stages"] = float(n_stages)
-st.session_state["chain_ESP_BHP"] = float(BHP_shaft)
-st.session_state["chain_ESP_kW"] = float(kW_elec)
+if chain_enabled():
+    st.session_state["chain_ESP_Q"] = float(Q_design)
+    st.session_state["chain_ESP_Q_liq"] = float(Q_liq_design)
+    st.session_state["chain_ESP_TDH"] = float(TDH)
+    st.session_state["chain_ESP_Stages"] = float(n_stages)
+    st.session_state["chain_ESP_BHP"] = float(BHP_shaft)
+    st.session_state["chain_ESP_kW"] = float(kW_elec)
+    st.session_state["chain_ESP_well_key"] = well_key
 
 _section("ESP DESIGN - RESULTS")
 c1, c2, c3, c4 = st.columns(4)
