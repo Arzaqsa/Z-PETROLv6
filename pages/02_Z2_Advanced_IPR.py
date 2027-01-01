@@ -87,12 +87,21 @@ if has_test and pwh_input >= Pwf_test:
 
 errs = validate_well_inputs(Pr, Pb, Q_test, Pwf_test, GOR, API, WC, Depth)
 has_error = any(l == "ERROR" for l, _ in errs) or any(a.startswith("ERROR") for a in alerts)
+
+# --- Z2 independent PVT toggle (does not depend on Z1) ---
+with st.sidebar:
+    st.markdown("---")
+    st.header("Z2 - PVT")
+    use_lab_pvt = st.checkbox(
+        "Use Lab PVT (Bo / mu Manual)", value=False,
+        key=f"z2_lab_pvt_{well_key}",
+        help="OFF = Vasquez-Beggs calibrated to Pb. ON = Bo/mu from well file.")
+
 chain_pi = get_chain_pi(well_key=well_key)
 chain_ok = st.session_state.get("chain_well_key") == well_key
-# FIX: Chain (tuned) PI is used ONLY when a test point is present.
-# Blind run (Q_test=0) computes untuned Darcy PI here, respecting
-# the Lab PVT toggle set in Z1, instead of reading a stale PI
-# from the well file.
+# Chain (tuned) PI is used ONLY when a test point is present and
+# Z1 was run. Blind run computes untuned Darcy PI here,
+# independently, respecting this page's own Lab PVT toggle.
 if has_test and chain_pi is not None and chain_pi > 0 and well_type != "GAS":
     PI_used, PI_source, PI_source_display = float(chain_pi), "Z1 Tuned", "Z1 Tuned"
     S_tuned = float(st.session_state.get("chain_S_tuned", GW.get("S", 5.0))) if chain_ok else _f("S", 5.0)
@@ -100,7 +109,7 @@ elif not has_test and well_type != "GAS":
     kh = _f("kh", 1500)
     re_rw = _f("re_rw", 2000) if _f("re_rw", 2000) > 1 else 2000.0
     pvt = pvt_at(Pb if Pr > Pb else Pr, T_res, API, gas_gravity, GOR, Pb=Pb)
-    if st.session_state.get(f"z1_lab_pvt_{well_key}", False):
+    if use_lab_pvt:
         Bo = _pos("Bo", pvt["Bo"]); mu_o = _pos("mu_o", pvt["mu_o"])
         pvt_src = "Lab PVT"
     else:
@@ -285,4 +294,4 @@ GW_report = dict(GW)
 GW_report["Pwf"] = float(Pwf_test)
 GW_report["THP"] = float(pwh_input)
 download_report(active, "Z2", GW_report, results, df.iloc[1:].reset_index(drop=True))
-st.caption("© 2026 Eng. Arzaq Al-Tairy | Z2 v9.4 | Z-PETROL")
+st.caption("© 2026 Eng. Arzaq Al-Tairy | Z2 v9.5 | Z-PETROL")
