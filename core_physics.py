@@ -1,5 +1,5 @@
-# core_physics.py - Z-PETROL v9.1 | Single Source of Truth
-# PROSPER-Style: Darcy + Vogel + Skin Tuning + Vasquez-Beggs + DAK + VLP
+# core_physics.py - Z-PETROL v9.2 | Single Source of Truth
+# PROSPER-Style: Darcy + Vogel + Skin Tuning + PVT + DAK + VLP
 # RULES:
 # 1. No Factor tuning. Tuning = Skin only.
 # 2. No overwrite of Q_test. Q_test is measured.
@@ -8,12 +8,15 @@
 # 5. No Hard Clip. Validation returns warnings, does not clip.
 # 6. VLP lives HERE ONLY. vlp_pwf_segmented() Q = TOTAL LIQUID bpd.
 #    Caller converts: Q_liq = Q_oil / (1 - WC/100). IPR Q = OIL always.
-# 7. v9.0: PVT calibrated to Pb: Rs(Pb) = GOR. Separator correction removed
-#    (was using segment P,T). Undersaturated viscosity added (Vasquez-Beggs).
-# 8. v9.1: VLP holdup = Drift-Flux for vertical (theta > 70 deg),
-#    Beggs-Brill for inclined. BB overpredicts holdup in vertical wells
-#    and chokes high-rate wells (Volve F11/F14 validation finding).
+# 7. PVT calibrated to Pb: Rs(Pb) = GOR for BOTH correlations.
+# 8. VLP holdup = Drift-Flux vertical (theta > 70), Beggs-Brill inclined.
+# 9. v9.2: Petrosky-Farshad PVT added (Rs, Bo, mu_o, Pb) beside
+#    Vasquez-Beggs. Caller picks corr= per page; default unchanged
+#    so old pages keep old results. blind_pi() is the ONE blind-PI
+#    path for Z1/Z2/ZPro/ZESP: no page reads a stale PI from file.
 import numpy as np
+
+PVT_CORRELATIONS = ("Vasquez-Beggs", "Petrosky-Farshad")
 
 def validate_well_inputs(Pr, Pb, Q_test, Pwf_test, GOR, API, WC, Depth):
     msgs = []
@@ -23,9 +26,6 @@ def validate_well_inputs(Pr, Pb, Q_test, Pwf_test, GOR, API, WC, Depth):
         msgs.append(("ERROR", "Pb must be > 0 psi"))
     if Q_test is not None and Q_test < 0:
         msgs.append(("ERROR", "Q_test cannot be negative"))
-    # FIX: Q_test = 0 means NO test point (blind / untuned run).
-    # Pwf_test = 0 is valid then, it is not an error and must not
-    # be replaced by any default value.
     if Q_test is not None and Q_test > 0:
         if Pwf_test is None or Pwf_test <= 0:
             msgs.append(("ERROR", "Pwf_test must be > 0 psi when Q_test > 0"))
@@ -149,6 +149,7 @@ def tune_skin(Pr, Pb, kh, Bo, mu, re_rw, S_orig, Q_test, Pwf_test):
         status = "TUNED_BY_SKIN"
     return float(PI_tuned), float(S_tuned), status
 
+# ---------------- PVT: Vasquez-Beggs ----------------
 def _rs_vasquez_beggs(P, T_F, API, gamma_g):
     T_R = T_F + 460.0
     if API <= 30:
@@ -167,6 +168,7 @@ def _bo_vasquez_beggs(Rs, T_F, API, gamma_g):
     return max(Bo, 1.0)
 
 def _mu_live(Rs, T_F, API):
+    # Beggs-Robinson live oil (used with Vasquez-Beggs)
     Zc = 3.0324 - 0.02023 * API
     Y = 10 ** Zc
     X = Y * (max(T_F, 1.0) ** -1.163)
@@ -175,22 +177,62 @@ def _mu_live(Rs, T_F, API):
     B = 5.44 * (Rs + 150) ** (-0.338)
     return max(A * (mu_od ** B), 0.2)
 
-def pvt_at(P, T_F, API, gas_gravity, GOR, Pb=None):
-    """Returns Rs, Bo, Z, mu_o. Pb optional: if given, Rs calibrated so Rs(Pb)=GOR."""
+# ---------------- PVT: Petrosky-Farshad (1993/1998) ----------------
+def _rs_petrosky(P, T_F, API, gamma_g):
+    X = 7.916e-4 * API ** 1.5410 - 4.561e-5 * max(T_F, 1.0) ** 1.3911
+    return ((max(P, 1.0) / 112.727 + 12.340) * gamma_g ** 0.8439 * 10 ** X) ** 1.73184
+
+def pb_petrosky(Rsb, T_F, API, gamma_g):
+    """Bubble point from solution GOR at Pb (scf/stb)."""
+    X = 4.561e-5 * max(T_F, 1.0) ** 1.3911 - 7.916e-4 * API ** 1.5410
+    return float(112.727 * (max(Rsb, 1.0) ** 0.5774 / gamma_g ** 0.8439) * 10 ** X - 1391.051)
+
+def _bo_petrosky(Rs, T_F, API, gamma_g):
+    gamma_o = 141.5 / (131.5 + API)
+    return max(1.0113 + 7.2046e-5 * (Rs ** 0.3738 * (gamma_g ** 0.2914 / gamma_o ** 0.6265)
+               + 0.24626 * max(T_F, 1.0) ** 0.5371) ** 3.0936, 1.0)
+
+def _mu_petrosky(Rs, T_F, API):
+    T = max(T_F, 1.0)
+    mu_od = 2.3511e7 * T ** -2.10255 * np.log10(max(API, 2.0)) ** (4.59388 * np.log10(T) - 22.82792)
+    A = 0.1651 + 0.6165 * 10 ** (-6.0866e-4 * Rs)
+    B = 0.5131 + 0.5109 * 10 ** (-1.1831e-3 * Rs)
+    return max(A * max(mu_od, 0.1) ** B, 0.1)
+
+def _rs_raw(corr, P, T_F, API, gamma_g):
+    if corr == "Petrosky-Farshad":
+        return _rs_petrosky(P, T_F, API, gamma_g)
+    return _rs_vasquez_beggs(P, T_F, API, gamma_g)
+
+def pvt_at(P, T_F, API, gas_gravity, GOR, Pb=None, corr="Vasquez-Beggs"):
+    """Rs, Bo, Z, mu_o. corr: 'Vasquez-Beggs' | 'Petrosky-Farshad'.
+    Pb given -> Rs calibrated so Rs(Pb)=GOR (both correlations)."""
+    if corr not in PVT_CORRELATIONS:
+        corr = "Vasquez-Beggs"
     if P is None or P <= 0:
         return {"Rs": 0.0, "Bo": 1.0, "Z": 1.0, "mu_o": 1.0, "gamma_gs": float(gas_gravity)}
     gamma_g = float(gas_gravity)
-    Rs_raw = _rs_vasquez_beggs(P, T_F, API, gamma_g)
+    Rs_raw = _rs_raw(corr, P, T_F, API, gamma_g)
     if Pb is not None and Pb > 0 and GOR and GOR > 0:
-        Rs_at_Pb = _rs_vasquez_beggs(Pb, T_F, API, gamma_g)
-        if Rs_at_Pb > 0:
-            Rs = Rs_raw * (float(GOR) / Rs_at_Pb)
-        else:
-            Rs = Rs_raw
+        Rs_at_Pb = _rs_raw(corr, Pb, T_F, API, gamma_g)
+        Rs = Rs_raw * (float(GOR) / Rs_at_Pb) if Rs_at_Pb > 0 else Rs_raw
     else:
         Rs = Rs_raw
     Rs = float(min(max(Rs, 0.0), float(GOR) if GOR else Rs))
-    Bo = float(_bo_vasquez_beggs(Rs, T_F, API, gamma_g))
+    if corr == "Petrosky-Farshad":
+        Bo = float(_bo_petrosky(Rs, T_F, API, gamma_g))
+        mu_o = _mu_petrosky(Rs, T_F, API)
+    else:
+        Bo = float(_bo_vasquez_beggs(Rs, T_F, API, gamma_g))
+        mu_o = _mu_live(Rs, T_F, API)
+    # Undersaturated corrections above Pb
+    if Pb is not None and Pb > 0 and P > Pb:
+        Rsb = float(GOR) if GOR else Rs
+        co = (-1433 + 5 * Rsb + 17.2 * T_F - 1180 * gamma_g + 12.61 * API) / (1e5 * P)
+        Bo = float(Bo * np.exp(max(co, 0.0) * (P - Pb))) if corr == "Petrosky-Farshad" else Bo
+        mu_b = _mu_petrosky(Rsb, T_F, API) if corr == "Petrosky-Farshad" else _mu_live(Rsb, T_F, API)
+        m = 2.6 * (P ** 1.187) * np.exp(-11.513 - 8.98e-5 * P)
+        mu_o = mu_b * (P / Pb) ** m
     try:
         T_R = T_F + 460.0
         P_pc = 677 + 15 * gamma_g - 37.5 * gamma_g ** 2
@@ -215,18 +257,25 @@ def pvt_at(P, T_F, API, gas_gravity, GOR, Pb=None):
                 Z = 0.5 * Z + 0.5 * Z_new
     except Exception:
         Z = 0.9
-    mu_o = _mu_live(Rs, T_F, API)
-    if Pb is not None and Pb > 0 and P > Pb:
-        mu_b = _mu_live(float(GOR) if GOR else Rs, T_F, API)
-        m = 2.6 * (P ** 1.187) * np.exp(-11.513 - 8.98e-5 * P)
-        mu_o = mu_b * (P / Pb) ** m
     return {"Rs": float(Rs), "Bo": float(Bo), "Z": float(Z), "mu_o": float(mu_o), "gamma_gs": gamma_g}
 
-# --- VLP v9.1 - CANONICAL for Z2 / ZPro / ZESP ---
-# Q = TOTAL LIQUID bpd. Depth = TVD ft. MD_ft optional, default = Depth (vertical).
-# Holdup: Drift-Flux vertical, Beggs-Brill inclined.
+def blind_pi(Pr, Pb, kh, S, re_rw, T_res, API, gas_gravity, GOR,
+             corr="Vasquez-Beggs", lab_Bo=None, lab_mu=None):
+    """ONE blind-PI path for every page. Returns (PI, Bo, mu_o, source).
+    lab_Bo/lab_mu given (>0) -> manual Lab PVT. Else correlation at Pb
+    (or Pr if saturated). No page may read PI from the well file."""
+    pvt = pvt_at(Pb if Pr > Pb else Pr, T_res, API, gas_gravity, GOR, Pb=Pb, corr=corr)
+    if lab_Bo and lab_mu and lab_Bo > 0 and lab_mu > 0:
+        Bo, mu_o, src = float(lab_Bo), float(lab_mu), "Lab PVT"
+    else:
+        Bo, mu_o, src = pvt["Bo"], pvt["mu_o"], corr
+    PI = darcy_pi(kh, Bo, mu_o, re_rw, S)
+    return float(PI), float(Bo), float(mu_o), f"Blind - Darcy PI ({src}: Bo={Bo:.3f}, mu={mu_o:.3f})"
+
+# --- VLP v9.2 - CANONICAL for Z2 / ZPro / ZESP ---
 def vlp_pwf_segmented(Q, Pwh, Depth, T_res, API, gas_gravity, GOR, WC, tubing_id,
-                      MD_ft=None, roughness_ft=0.0006, T_surf=80.0, Pb=None):
+                      MD_ft=None, roughness_ft=0.0006, T_surf=80.0, Pb=None,
+                      corr="Vasquez-Beggs"):
     if Q is None or Q < 0:
         Q = 0.0
     if tubing_id is None or tubing_id <= 0 or Depth is None or Depth <= 0:
@@ -247,7 +296,7 @@ def vlp_pwf_segmented(Q, Pwh, Depth, T_res, API, gas_gravity, GOR, WC, tubing_id
     for i in range(N):
         depth_i = (i + 0.5) * dz_tvd
         T_i = T_surf + (float(T_res) - T_surf) * (depth_i / TVD)
-        pvt = pvt_at(max(P, 50), T_i, API, gas_gravity, GOR, Pb=Pb)
+        pvt = pvt_at(max(P, 50), T_i, API, gas_gravity, GOR, Pb=Pb, corr=corr)
         Bo, Zf, mu_o, Rs = pvt["Bo"], pvt["Z"], pvt["mu_o"], pvt["Rs"]
         V_o = Qo * Bo
         V_w = Qw * 1.0
@@ -272,13 +321,11 @@ def vlp_pwf_segmented(Q, Pwh, Depth, T_res, API, gas_gravity, GOR, WC, tubing_id
         lam = V_l / V_total
         rho_ns = rho_l * lam + rho_g * (1 - lam)
         if theta_deg > 70:
-            # Vertical: drift-flux holdup
             sigma = 30.0
             v_d = 1.53 * (32.2 * sigma * 0.0000685 * max(rho_l - rho_g, 1.0) / max(rho_l ** 2, 1.0)) ** 0.25
             HL = v_sl / max(1.2 * v_m + v_d, 1e-6)
             HL = min(max(HL, lam * 0.5), 1.0)
         else:
-            # Inclined: Beggs-Brill
             NFr = v_m ** 2 / (32.2 * D_ft) if D_ft > 0 else 0.0
             lam_c = max(lam, 1e-6)
             L1 = 316 * lam_c ** 0.302
