@@ -6,7 +6,7 @@ import plotly.graph_objects as go
 import sys, os
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from core_physics import vogel_pwf, vogel_aof, vlp_pwf_segmented, validate_well_inputs, get_model_recommendation, blind_pi, PVT_CORRELATIONS
-from utils import check_password, sidebar_global_well, get_chain_pi, download_report
+from utils import check_password, sidebar_global_well, get_chain_pi, download_report, set_chain_nodal, chain_enabled
 st.set_page_config(page_title="Z2 - Advanced IPR + Nodal | Z-PETROL v9", layout="wide", page_icon="📈")
 if not check_password():
     st.stop()
@@ -78,7 +78,7 @@ lab_Bo = _pos("Bo", 0) if pvt_choice.startswith("Lab") else None
 lab_mu = _pos("mu_o", 0) if pvt_choice.startswith("Lab") else None
 
 chain_pi = get_chain_pi(well_key=well_key)
-chain_ok = st.session_state.get("chain_well_key") == well_key
+chain_ok = chain_enabled() and st.session_state.get("chain_well_key") == well_key
 # Tuned Chain PI only with a test point AND Z1 run. Otherwise this
 # page computes untuned Darcy PI itself via blind_pi().
 if has_test and chain_pi is not None and chain_pi > 0 and well_type != "GAS":
@@ -211,11 +211,10 @@ if _keep.sum() >= 5:
     _last = int(np.where(_keep)[0][-1])
     _keep[:_last + 2] = True
     Q_disp, P_in_disp, P_vlp_disp = Q_disp[_keep], P_in_disp[_keep], P_vlp_disp[_keep]
-st.session_state["chain_Q_nodal"] = float(Q_nodal)
-st.session_state["chain_Pwf_nodal"] = float(Pwf_nodal)
-st.session_state["chain_VLP_Pwh"] = float(pwh_input)
-st.session_state["chain_well_key"] = well_key
-st.session_state["chain_nodal_has_test"] = bool(has_test)
+set_chain_nodal(well_key, GW, pvt_choice, PI_used, has_test,
+                Q_nodal, Pwf_nodal, source="Z2")
+if chain_enabled():
+    st.session_state["chain_VLP_Pwh"] = float(pwh_input)
 q_unit = "Mscf/d" if well_type == "GAS" else "bpd"
 c1, c2, c3, c4 = st.columns(4)
 with c1:
