@@ -1,10 +1,11 @@
-# pages/06_ZFieldSense_Monitoring.py - FieldSense v8.3 | Z-PETROL v9
+# pages/06_ZFieldSense_Monitoring.py - FieldSense v8.4 | Z-PETROL v9
 # RULES:
 # 1. PI: Z1 Tuned Chain for THIS well + test point only. Otherwise
 #    computed HERE via blind_pi() with this page's PVT choice.
-# 2. Q_test Read Only. Pwf_test from GW Pwf_test, never Pr*0.66.
-# 3. Ps from Engineer. Gap reference = Vogel.
-# 4. Q_nodal Chain only if same well + same mode (blind/tuned).
+# 2. Live defaults: Test pair if present. Else Chain nodal pair
+#    (same well + same mode), labelled Predicted, NOT Measured.
+#    Else 0 @ Pr. Q+Pwf always a matched pair.
+# 3. Q_test Read Only. Ps from Engineer. Gap reference = Vogel.
 import streamlit as st
 import numpy as np
 import pandas as pd
@@ -59,8 +60,20 @@ else:
 S_tuned = float(st.session_state.get("chain_S_tuned", GW.get("S", 5.0))) if chain_ok and has_test else _f("S", 5.0)
 chain_mode_ok = chain_ok and st.session_state.get("chain_nodal_has_test", has_test) == has_test
 Q_nodal_raw = st.session_state.get("chain_Q_nodal", None) if chain_mode_ok else None
+Pwf_nodal_raw = st.session_state.get("chain_Pwf_nodal", None) if chain_mode_ok else None
 Q_nodal = float(Q_nodal_raw) if Q_nodal_raw is not None else float(Q_test)
 model_name = get_model_recommendation(Pr, Pb)
+
+# Live defaults: matched pair, priority Test > Chain Nodal > none.
+if has_test:
+    q_live_default, pwf_live_default = float(Q_test), float(Pwf_test)
+    live_source = "Test Point"
+elif Q_nodal_raw is not None and Pwf_nodal_raw is not None and float(Q_nodal_raw) > 0:
+    q_live_default, pwf_live_default = float(Q_nodal_raw), float(Pwf_nodal_raw)
+    live_source = "Chain Nodal (Predicted, Blind)"
+else:
+    q_live_default, pwf_live_default = 0.0, float(Pr)
+    live_source = "No Live Data"
 
 def _kpi(label, value, sub):
     return f"<div style='background:white; border:1px solid #E2E8F0; border-radius:12px; padding:14px 16px; margin-bottom:10px; box-shadow:0 1px 3px rgba(15,23,42,0.06);'><div style='font-size:11px; letter-spacing:1px; color:#1E3A8A; font-weight:700; text-transform:uppercase;'>{label}</div><div style='font-size:28px; font-weight:800; color:#0F172A; margin:6px 0 2px 0; line-height:1.1;'>{value}</div><div style='font-size:12px; color:#64748B;'>{sub}</div></div>"
@@ -85,7 +98,7 @@ st.markdown(f"""
 
 st.markdown(f"""
 <div style="background:#F1F5F9; padding:10px 14px; border-radius:8px; border-left:4px solid #1E3A8A; font-size:13px; margin:12px 0;">
-  <b>Source:</b> {mode_chain} &nbsp;|&nbsp; <b>PI Source:</b> {PI_source} &nbsp;|&nbsp; <b>PVT:</b> {pvt_choice} &nbsp;|&nbsp; <b>Q_nodal:</b> {Q_nodal:.0f} bpd &nbsp;|&nbsp; <b>Model:</b> {model_name} &nbsp;|&nbsp; <b>Q_test:</b> {Q_test:.0f} bpd (Read Only) &nbsp;|&nbsp; <b>Version:</b> v8.3
+  <b>Source:</b> {mode_chain} &nbsp;|&nbsp; <b>PI Source:</b> {PI_source} &nbsp;|&nbsp; <b>PVT:</b> {pvt_choice} &nbsp;|&nbsp; <b>Q_nodal:</b> {Q_nodal:.0f} bpd &nbsp;|&nbsp; <b>Live Source:</b> {live_source} &nbsp;|&nbsp; <b>Model:</b> {model_name} &nbsp;|&nbsp; <b>Version:</b> v8.4
 </div>
 """, unsafe_allow_html=True)
 
@@ -97,11 +110,8 @@ for level, msg in errs:
 if has_error:
     st.stop()
 
-# Live defaults: matched pair. Test pair if present, else 0 @ Pr
-# (no live measurement yet - engineer enters both together).
-q_live_default = float(Q_test) if has_test else 0.0
-pwf_live_default = float(Pwf_test) if has_test else float(Pr)
-_fs_sig = (active, round(Q_test), round(Pwf_test), round(Pr), pvt_choice, round(PI_used, 3))
+_fs_sig = (active, round(Q_test), round(Pwf_test), round(Pr), pvt_choice, round(PI_used, 3),
+           round(q_live_default), round(pwf_live_default), live_source)
 if st.session_state.get("fs_sig") != _fs_sig:
     st.session_state["fs_sig"] = _fs_sig
     st.session_state["fs_Tres"] = float(T_res_gw)
@@ -119,8 +129,8 @@ with st.sidebar:
     T_res = st.number_input("T_res (F)", step=5.0, key="fs_Tres", help="From Global Well T_F, same as other pages.")
     gas_gravity = st.number_input("Gas Gravity", step=0.01, key="fs_gg")
     Ps_input = st.number_input("Ps - Shut-in Pressure (psi) - Engineer Input", step=50.0, key="fs_Ps", help="Measured shut-in pressure. NOT calculated.")
-    pwf_live = st.number_input("Pwf Live (psi)", step=50.0, key="fs_pwf", help="Default = Pwf_test paired with Q_test, or Pr if no test. Change Q+Pwf together.")
-    q_live = st.number_input("Q Live (bpd)", step=50.0, key="fs_q", help="Default = Q_test paired with Pwf_test, or 0 if no test. Change Q+Pwf together.")
+    pwf_live = st.number_input("Pwf Live (psi)", step=50.0, key="fs_pwf", help="Default from Live Source above. Change Q+Pwf together for a new measurement.")
+    q_live = st.number_input("Q Live (bpd)", step=50.0, key="fs_q", help="Default from Live Source above. Change Q+Pwf together for a new measurement.")
     re_rw = st.number_input("re/rw", step=100.0, key="fs_rerw")
     kh_input = st.number_input("kh (md-ft)", step=100.0, key="fs_kh")
     S_input = st.number_input("Skin S", step=0.5, key="fs_S")
@@ -148,6 +158,8 @@ else:
 
 if q_live <= 0:
     status, scolor = "NO LIVE DATA - Enter Q + Pwf", "#64748B"
+elif live_source.startswith("Chain") and abs(q_live - q_live_default) < 1 and abs(pwf_live - pwf_live_default) < 1:
+    status, scolor = "PREDICTED - Chain Nodal, Not Measured", "#64748B"
 elif gap_pct < 10: status, scolor = "NORMAL", "#10B981"
 elif gap_pct < 25: status, scolor = "WARNING - Check", "#F59E0B"
 else: status, scolor = "CRITICAL - Action", "#EF4444"
@@ -155,7 +167,7 @@ else: status, scolor = "CRITICAL - Action", "#EF4444"
 _section("FIELDSENSE - LIVE MONITORING")
 c1, c2, c3, c4 = st.columns(4)
 with c1:
-    st.markdown(_kpi("Q Live", f"{q_live:.0f}", "bpd - Measured Live"), unsafe_allow_html=True)
+    st.markdown(_kpi("Q Live", f"{q_live:.0f}", f"bpd - {live_source}"), unsafe_allow_html=True)
 with c2:
     st.markdown(_kpi("Q Expected (Vogel)", f"{Q_expected_vogel:.0f}", "bpd - Vogel Reference"), unsafe_allow_html=True)
 with c3:
@@ -164,12 +176,12 @@ with c4:
     st.markdown(_kpi("Status", status, f"PI Live: {PI_live:.3f} | Skin: {S_live:.1f}"), unsafe_allow_html=True)
 tune_status_display = "Tuned by Skin" if str(tune_status).upper() == "TUNED_BY_SKIN" else str(tune_status)
 st.markdown(f'<div style="background:{scolor}; color:white; padding:10px; border-radius:8px; text-align:center; font-weight:700;">{status} - PI Live: {PI_live:.3f} | Skin Live: {S_live:.1f} | {tune_status_display}</div>', unsafe_allow_html=True)
-st.caption(f"Q_test (Library) = {Q_test:.0f} bpd - Read Only | Ps (Engineer) = {Ps_input:.0f} psi | Pr = {Pr:.0f} psi | Drawdown Live = {Pr-pwf_live:.0f} psi | PVT {pvt_choice} | Bo={Bo:.3f} mu={mu_o:.3f} Rs={Rs_live:.0f}")
+st.caption(f"Live Source: {live_source} | Q_test (Library) = {Q_test:.0f} bpd - Read Only | Ps (Engineer) = {Ps_input:.0f} psi | Pr = {Pr:.0f} psi | Drawdown Live = {Pr-pwf_live:.0f} psi | PVT {pvt_choice} | Bo={Bo:.3f} mu={mu_o:.3f} Rs={Rs_live:.0f}")
 if "WARN" in tune_status:
     st.warning(f"{tune_status} - Skin Live outside -5 to 20. Check Q Live / Pwf Live.")
-if q_live > 0 and gap_pct > 25:
+if q_live > 0 and not status.startswith("PREDICTED") and gap_pct > 25:
     st.warning(f"Gap {gap_pct:.0f}% - Well is underperforming vs Vogel. Check WellMind for fault diagnosis.")
-elif q_live > 0 and gap_pct < -10:
+elif q_live > 0 and not status.startswith("PREDICTED") and gap_pct < -10:
     st.info(f"Gap {gap_pct:.0f}% - Well is producing ABOVE Vogel expected. Check Pwf Live, or PI improved.")
 
 _section("GFR - GAS FLARE RATIO (FIELD)")
@@ -196,7 +208,7 @@ q_exp_arr = np.array([vogel_q(Pr, Pb, PI_used, p) for p in pwf_arr])
 fig = go.Figure()
 fig.add_trace(go.Scatter(x=q_exp_arr, y=pwf_arr, mode="lines", name=f"Expected Vogel (PI={PI_used:.3f})", line=dict(color="#1E3A8A", width=3)))
 if q_live > 0:
-    fig.add_trace(go.Scatter(x=[q_live], y=[pwf_live], mode="markers", name=f"Live {q_live:.0f} @ {pwf_live:.0f}", marker=dict(color="#EF4444", size=14, symbol="diamond")))
+    fig.add_trace(go.Scatter(x=[q_live], y=[pwf_live], mode="markers", name=f"Live {q_live:.0f} @ {pwf_live:.0f} ({live_source})", marker=dict(color="#EF4444", size=14, symbol="diamond")))
 if has_test:
     fig.add_trace(go.Scatter(x=[Q_test], y=[Pwf_test], mode="markers", name=f"Test {Q_test:.0f} @ {Pwf_test:.0f}", marker=dict(color="#10B981", size=12, symbol="circle")))
 fig.add_trace(go.Scatter(x=[AOF], y=[0], mode="markers", name=f"AOF {AOF:.0f}", marker=dict(color="#F97316", size=10)))
@@ -210,6 +222,7 @@ df = pd.DataFrame({
     "Well": [active],
     "Q_test (Library)": [Q_test],
     "Q Live": [q_live],
+    "Live Source": [live_source],
     "Q Expected Vogel": [Q_expected_vogel],
     "Gap (bpd)": [gap],
     "Gap (%)": [round(gap_pct, 1)],
@@ -224,6 +237,7 @@ st.caption(f"Method: PI Darcy = kh/[141.2*Bo*mu*(ln(re/rw)-0.75+S)] | PVT {pvt_c
 
 results = {
     "Q_Live_bpd": float(q_live),
+    "Live_Source": live_source,
     "Q_Expected_Vogel_bpd": float(Q_expected_vogel),
     "Q_Test_Library_bpd": float(Q_test),
     "Gap_bpd": float(gap),
@@ -246,4 +260,4 @@ results = {
 }
 df_curve = pd.DataFrame({"Pwf (psi)": np.round(pwf_arr, 0), "Q Expected Vogel (bpd)": np.round(q_exp_arr, 0)})
 download_report(active, "FieldSense_Monitoring", GW, results, df_curve)
-st.caption("© 2026 Eng. Arzaq Al-Tairy | FieldSense v8.3 | Z-PETROL v9")
+st.caption("© 2026 Eng. Arzaq Al-Tairy | FieldSense v8.4 | Z-PETROL v9")
