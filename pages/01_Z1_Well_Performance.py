@@ -5,7 +5,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import sys, os
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from core_physics import darcy_pi, vogel_q, vogel_aof, tune_skin, pvt_at, validate_well_inputs, get_model_recommendation
+from core_physics import darcy_pi, vogel_q, vogel_aof, tune_skin, pvt_at, validate_well_inputs, get_model_recommendation, PVT_CORRELATIONS
 from utils import check_password, sidebar_global_well, set_chain_pi, download_report
 st.set_page_config(page_title="Z1 - Well Performance | Z-PETROL v9", layout="wide", page_icon="🛢️")
 if not check_password():
@@ -20,7 +20,6 @@ def _pos(key, default):
 Pr = _f("Pr", 3200); Pb = _f("Pb", 2500)
 kh = _f("kh", 1500); S_orig = _f("S", 5.0)
 Q_test = _f("Q_test", 0)
-# FIX: no invented Pwf. Missing/zero test = 0 = no test point.
 Pwf_test = _f("Pwf_test", 0)
 GOR = _f("GOR", 800); API = _f("API", 35)
 WC = _f("WC", 20); Depth = _f("Depth", 8000)
@@ -32,7 +31,6 @@ gas_gravity = _pos("gas_gravity", 0.75)
 re_rw = _f("re_rw", 2000) if _f("re_rw", 2000) > 1 else 2000.0
 has_test = Q_test > 0 and Pwf_test > 0
 
-# --- Well type classification ---
 if GOR < 2000:
     well_type = "OIL"
 elif GOR <= 50000:
@@ -57,8 +55,6 @@ if well_type != "GAS":
         alerts.append("WARN: Pwf < Pb - TWO-PHASE FLOW")
     elif has_test:
         alerts.append("INFO: UNDERSATURATED - SINGLE PHASE")
-# FIX: only compare THP to Pwf when a test point exists.
-# Blind run Pwf_test=0 must not trigger ERROR / st.stop().
 if has_test and THP > 0 and THP >= Pwf_test:
     alerts.append("ERROR: THP >= Pwf")
 if not has_test:
@@ -116,18 +112,23 @@ with st.sidebar:
     st.caption(f"Pwf_test = {Pwf_test:.0f} psi")
     use_tuning = st.checkbox("Tune by Skin to Q_test (PROSPER)", value=True, key="z1_tune")
     st.caption("OFF = Blind: use untuned Darcy PI (kh, Skin orig). Chain PI is NOT used.")
-    use_lab_pvt = st.checkbox("Use Lab PVT (Bo / mu Manual)", value=False, key=f"z1_lab_pvt_{well_key}", help="OFF = Vasquez-Beggs calibrated to Pb. ON = Bo/mu from Global Well Advanced.")
+    # Independent PVT choice, same options as Z2/ZPro/ZESP
+    pvt_choice = st.radio(
+        "PVT Correlation", list(PVT_CORRELATIONS) + ["Lab PVT (Bo/mu Manual)"],
+        index=0, key=f"z1_pvt_{well_key}",
+        help="Correlation computes Bo/mu for any well. Lab uses Bo/mu from Global Well Advanced.")
     n_gas = st.number_input("Gas exponent n", 0.5, 1.0, 0.85, 0.01, key="z1_n_gas") if well_type == "GAS" else 0.85
     st.caption("By Arzaq Altairy")
+pvt_corr = pvt_choice if pvt_choice in PVT_CORRELATIONS else "Vasquez-Beggs"
+use_lab_pvt = pvt_choice.startswith("Lab")
 
 if well_type == "GAS":
     Bo, mu_o, Rs, Zf = 1.0, 0.02, GOR, 0.90
     pvt_test = {"Bo": Bo, "mu_o": mu_o}
 else:
     P_pvt = Pb if Pr > Pb else Pr
-    pvt = pvt_at(P_pvt, T_res, API, gas_gravity, GOR, Pb=Pb)
-    # PVT at test point only if it exists, else at Pb/Pr reference
-    pvt_test = pvt_at(Pwf_test if has_test else P_pvt, T_res, API, gas_gravity, GOR, Pb=Pb)
+    pvt = pvt_at(P_pvt, T_res, API, gas_gravity, GOR, Pb=Pb, corr=pvt_corr)
+    pvt_test = pvt_at(Pwf_test if has_test else P_pvt, T_res, API, gas_gravity, GOR, Pb=Pb, corr=pvt_corr)
     Rs, Zf = pvt_test["Rs"], pvt_test["Z"]
     with st.sidebar:
         if use_lab_pvt:
@@ -135,7 +136,7 @@ else:
             st.success(f"Lab PVT ON: Bo={Bo:.3f} | mu_o={mu_o:.2f}")
         else:
             Bo, mu_o = pvt["Bo"], pvt["mu_o"]
-            st.caption(f"Vasquez-Beggs at {P_pvt:.0f} psi: Bo={Bo:.3f} | mu_o={mu_o:.2f}")
+            st.caption(f"{pvt_corr} at {P_pvt:.0f} psi: Bo={Bo:.3f} | mu_o={mu_o:.3f}")
 
 PI_darcy = darcy_pi(kh, Bo, mu_o, re_rw, S_orig) if well_type != "GAS" else 0.0
 C_gas = 0.0
@@ -153,15 +154,12 @@ if well_type == "GAS":
     Qb = 0.0
     flow_regime = "Backpressure - Gas"
 elif use_tuning and has_test:
-    # Calibration path - unchanged: tune Skin to the measured test point
     PI_used, S_tuned, tune_status = tune_skin(Pr, Pb, kh, Bo, mu_o, re_rw, S_orig, Q_test, Pwf_test)
     AOF = vogel_aof(Pr, Pb, PI_used)
     Q_at_Pwf = vogel_q(Pr, Pb, PI_used, Pwf_test)
     Qb = PI_used * (Pr - Pb) if Pr > Pb else 0.0
     flow_regime = "Darcy + Vogel (Composite) - Undersaturated" if Pr > Pb else "Pure Vogel - Saturated"
 else:
-    # FIX: Blind / Tuning OFF / No test -> untuned Darcy only.
-    # Chain PI branch removed: it leaked the tuned PI into blind runs.
     PI_used, S_tuned, tune_status = PI_darcy, S_orig, "NO_TUNING_DARCY"
     AOF = vogel_aof(Pr, Pb, PI_used)
     Q_at_Pwf = vogel_q(Pr, Pb, PI_used, Pwf_test) if has_test else 0.0
@@ -196,7 +194,7 @@ c1, c2, c3, c4 = st.columns(4)
 with c1:
     v = f"{C_gas:.6f}" if well_type == "GAS" else f"{PI_darcy:.3f}"
     lbl = "C (Backpressure)" if well_type == "GAS" else "PI Darcy (S_orig)"
-    sub = tune_status_display if well_type == "GAS" else f"{well_type} • Before Tuning"
+    sub = tune_status_display if well_type == "GAS" else f"{well_type} • {pvt_choice}"
     st.markdown(f'<div class="kpi-card"><div class="kpi-label">{lbl}</div><div class="kpi-value">{v}</div><div class="kpi-sub">{sub}</div></div>', unsafe_allow_html=True)
 with c2:
     v = f"{n_gas:.2f}" if well_type == "GAS" else f"{PI_used:.3f}"
@@ -206,7 +204,7 @@ with c3:
     st.markdown(f'<div class="kpi-card"><div class="kpi-label">Skin Orig → Used</div><div class="kpi-value">{S_orig:.2f} → {S_tuned:.2f}</div><div class="kpi-sub">{tune_status_display}</div></div>', unsafe_allow_html=True)
 with c4:
     st.markdown(f'<div class="kpi-card"><div class="kpi-label">AOF</div><div class="kpi-value">{AOF:,.0f}</div><div class="kpi-sub">{q_unit} • Q at Pwf=0</div></div>', unsafe_allow_html=True)
-st.caption(f"Q at Pwf_test = {Q_at_Pwf:.0f} {q_unit} vs Q_test = {Q_test:.0f} {q_unit} | Error = {err_pct:.1f}% | Bo={pvt_test['Bo']:.3f} | mu={pvt_test['mu_o']:.3f} cp | Rs={Rs:.0f} | Z={Zf:.3f}")
+st.caption(f"PVT: {pvt_choice} | Q at Pwf_test = {Q_at_Pwf:.0f} {q_unit} vs Q_test = {Q_test:.0f} {q_unit} | Error = {err_pct:.1f}% | Bo={pvt_test['Bo']:.3f} | mu={pvt_test['mu_o']:.3f} cp | Rs={Rs:.0f} | Z={Zf:.3f}")
 if use_tuning and has_test and not tuning_ok:
     st.error("ERROR: TUNING FAILED - Q_model != Q_test. NOT SAVED TO CHAIN.")
 st.markdown('<div class="sec-title">IPR CURVE</div>', unsafe_allow_html=True)
@@ -238,9 +236,9 @@ st.markdown('<div class="sec-title">IPR TABLE</div>', unsafe_allow_html=True)
 df = pd.DataFrame({"Pwf (psi)": np.round(pwf_arr, 0), f"Q Used ({q_unit})": np.round(q_arr, 0), f"Q Reference ({q_unit})": np.round(q_darcy_arr, 0)})
 st.dataframe(df, use_container_width=True, hide_index=True)
 df_report = pd.DataFrame({f"Q ({q_unit})": np.round(q_arr, 0), "Pwf (psi)": np.round(pwf_arr, 0)})
-results = {"Well_Type": well_type, "Model": model_name, "Alerts": " | ".join(alerts), "PI_Darcy": float(PI_darcy), "PI_Used": float(PI_used), "C_gas": float(C_gas), "n_gas": float(n_gas), "Skin_Tuned": float(S_tuned), "AOF": float(AOF), "Qb": float(Qb), "Q_at_Pwf_test": float(Q_at_Pwf), "Q_test": float(Q_test), "Gap_Pct": float(err_pct), "Efficiency": float(eff), "Regime": flow_regime, "Tuning_Status": tune_status, "Bo_at_Pwf": float(pvt_test["Bo"]), "mu_at_Pwf": float(pvt_test["mu_o"]), "Rs_at_Pwf": float(Rs), "Z_at_Pwf": float(Zf), "T_res": float(T_res)}
+results = {"Well_Type": well_type, "Model": model_name, "PVT": pvt_choice, "Alerts": " | ".join(alerts), "PI_Darcy": float(PI_darcy), "PI_Used": float(PI_used), "C_gas": float(C_gas), "n_gas": float(n_gas), "Skin_Tuned": float(S_tuned), "AOF": float(AOF), "Qb": float(Qb), "Q_at_Pwf_test": float(Q_at_Pwf), "Q_test": float(Q_test), "Gap_Pct": float(err_pct), "Efficiency": float(eff), "Regime": flow_regime, "Tuning_Status": tune_status, "Bo_at_Pwf": float(pvt_test["Bo"]), "mu_at_Pwf": float(pvt_test["mu_o"]), "Rs_at_Pwf": float(Rs), "Z_at_Pwf": float(Zf), "T_res": float(T_res)}
 GW_report = dict(GW)
 GW_report["Pwf"] = float(Pwf_test)
 GW_report["THP"] = float(THP)
 download_report(active, "Z1", GW_report, results, df_report)
-st.caption("© 2026 Eng. Arzaq Al-Tairy | Z1 v9.3 | Z-PETROL")
+st.caption("© 2026 Eng. Arzaq Al-Tairy | Z1 v9.4 | Z-PETROL")
