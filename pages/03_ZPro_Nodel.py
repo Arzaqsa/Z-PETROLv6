@@ -77,7 +77,12 @@ st.markdown(f"""
   <p style="margin: 6px 0 0 0; opacity: 0.9; font-size: 14px;">Well: {active} &nbsp;|&nbsp; Field: {field} &nbsp;|&nbsp; PI Used: {PI_used:.3f} &nbsp;|&nbsp; Skin: {S_tuned:.2f}</p>
 </div>
 """, unsafe_allow_html=True)
-z2_txt = f"Z2 Q_nodal: {float(Q_nodal_Z2):.0f} bpd" if Q_nodal_Z2 is not None else "Z2 NOT run yet for this well"
+if Q_nodal_Z2 is not None:
+    z2_txt = f"Z2 Q_nodal: {float(Q_nodal_Z2):.0f} bpd"
+elif chain_enabled():
+    z2_txt = "Z2 NOT run yet for this well"
+else:
+    z2_txt = "Standalone - Z2 Chain not used"
 st.markdown(f"""
 <div style="background:#F1F5F9; padding:10px 14px; border-radius:8px; border-left:4px solid #1E3A8A; font-size:13px; margin:0 0 12px 0;">
   <b>Source:</b> {mode_chain} &nbsp;|&nbsp; <b>PI Source:</b> {PI_source_display} &nbsp;|&nbsp; <b>{z2_txt}</b> &nbsp;|&nbsp; <b>Model:</b> {model_name}
@@ -91,7 +96,10 @@ for level, msg in errs:
 if has_error:
     st.stop()
 if has_test and PI_source != "Z1 Tuned":
-    st.warning("Test point present but Z1 not run: PI is untuned Darcy. Run Z1 first for tuned PI.")
+    if chain_enabled():
+        st.warning("Test point present but Z1 not run: PI is untuned Darcy. Run Z1 first for tuned PI.")
+    else:
+        st.warning("Standalone - Chain PI not used: PI is untuned Darcy computed on this page.")
 if pwh_input <= 0:
     st.warning("THP = 0 is not physical. Correct it in section 3 in the sidebar.")
 with st.sidebar:
