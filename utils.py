@@ -39,7 +39,7 @@ def check_password():
     pw = st.text_input("Password", type="password", key="login_pw", placeholder="Enter password", label_visibility="collapsed")
     c1, c2 = st.columns([1, 1])
     login = c1.button("Login →", type="primary", use_container_width=True, key="login_btn")
-    c2.markdown('<div style="font-size:12.5px; color:#94A3B8; padding-top:10px; text-align:right;">v9.4.0 • 2026</div>', unsafe_allow_html=True)
+    c2.markdown('<div style="font-size:12.5px; color:#94A3B8; padding-top:10px; text-align:right;">v9.5.0 • 2026</div>', unsafe_allow_html=True)
     st.markdown('<div style="text-align:center; margin-top:16px; font-size:12.5px; color:#94A3B8;">© 2026 Eng. Arzaq Al-Tairy | Ministry of Oil & Minerals<br/>Z1 → Z2 → ZPro → ZESP → WellMind → FieldSense</div>', unsafe_allow_html=True)
     if login:
         if pw == _get_password():
@@ -59,7 +59,11 @@ def _norm_well_key(well_key):
         return field.strip() + "|" + _norm_well_key(well)
     k = re.sub(r"[\s_]+", "-", k).strip("-")
     return k
+def chain_enabled():
+    return bool(st.session_state.get("chain_enabled", True))
 def get_chain_pi(well_key=None):
+    if not chain_enabled():
+        return None
     pi = st.session_state.get("chain_PI", None)
     if pi is None:
         return None
@@ -67,18 +71,69 @@ def get_chain_pi(well_key=None):
         return None
     return pi
 def set_chain_pi(pi_value, source="Z1", well_key=None):
+    if not chain_enabled():
+        return
     if pi_value is not None and pi_value > 0:
         st.session_state["chain_PI"] = float(pi_value)
         st.session_state["chain_PI_source"] = source
         if well_key is not None:
             st.session_state["chain_well_key"] = well_key
 def get_chain_value(key, default=None):
+    if not chain_enabled():
+        return default
     return st.session_state.get(key, default)
 def set_chain_value(key, value):
+    if not chain_enabled():
+        return
     st.session_state[key] = value
 def clear_chain():
     for k in [k for k in list(st.session_state.keys()) if k.startswith("chain_")]:
         del st.session_state[k]
+_CHAIN_FP_KEYS = ["Pr", "Pb", "Q_test", "Pwf_test", "GOR", "API", "WC",
+                  "Depth", "MD", "kh", "S", "re_rw", "THP", "Tubing_ID",
+                  "T_F", "gas_gravity"]
+def chain_fingerprint(GW, pvt_choice, pi_used, has_test):
+    parts = []
+    for k in _CHAIN_FP_KEYS:
+        try:
+            parts.append(f"{k}={float(GW.get(k, 0) or 0):.6g}")
+        except Exception:
+            parts.append(f"{k}={GW.get(k)}")
+    parts.append(f"PVT={pvt_choice}")
+    parts.append(f"PI={float(pi_used):.6f}")
+    parts.append(f"TEST={bool(has_test)}")
+    return "|".join(parts)
+def set_chain_nodal(well_key, GW, pvt_choice, pi_used, has_test,
+                    q_nodal, pwf_nodal, source):
+    if not chain_enabled():
+        return None
+    rec = {
+        "well_key": well_key,
+        "fingerprint": chain_fingerprint(GW, pvt_choice, pi_used, has_test),
+        "Q_nodal": float(q_nodal),
+        "Pwf_nodal": float(pwf_nodal),
+        "PI": float(pi_used),
+        "PVT": str(pvt_choice),
+        "has_test": bool(has_test),
+        "source": str(source),
+    }
+    st.session_state["chain_nodal_record"] = rec
+    st.session_state["chain_Q_nodal"] = rec["Q_nodal"]
+    st.session_state["chain_Pwf_nodal"] = rec["Pwf_nodal"]
+    st.session_state["chain_well_key"] = well_key
+    st.session_state["chain_nodal_has_test"] = rec["has_test"]
+    return rec
+def get_chain_nodal(well_key, GW, pvt_choice, pi_used, has_test):
+    if not chain_enabled():
+        return None
+    rec = st.session_state.get("chain_nodal_record")
+    if not isinstance(rec, dict):
+        return None
+    if _norm_well_key(rec.get("well_key")) != _norm_well_key(well_key):
+        return None
+    if rec.get("fingerprint") != chain_fingerprint(GW, pvt_choice, pi_used, has_test):
+        return None
+    return rec
 def get_template_df():
     return pd.DataFrame([{"Well": "W-01", "Field": "Alif", "Pr": 3200, "Pb": 2500, "Q_test": 1200,
                           "Pwf_test": 2100, "GOR": 800, "API": 35, "WC": 20, "Depth": 8000, "MD": 8000,
@@ -156,19 +211,17 @@ def sidebar_global_well():
     with st.sidebar:
         st.markdown("### Z-PETROL v9")
         st.caption("Global Well Library")
-        _seed("well_mode_v9", "Global Well (Excel / Manual)")
-        mode_chain = st.radio("Well Mode", ["Global Well (Excel / Manual)", "Single Mode (Per-App Input)"], key="well_mode_v9")
+        _seed("well_mode_v9", "Chain Mode - Linked Pages")
+        if st.session_state.get("well_mode_v9") not in ("Chain Mode - Linked Pages", "Standalone Mode - Independent Pages"):
+            st.session_state["well_mode_v9"] = "Chain Mode - Linked Pages"
+        selected_mode = st.radio("Well Mode", ["Chain Mode - Linked Pages", "Standalone Mode - Independent Pages"], key="well_mode_v9")
         _save(["well_mode_v9"])
+        st.session_state["chain_enabled"] = selected_mode.startswith("Chain")
+        if st.session_state["chain_enabled"]:
+            st.caption("Pages exchange results in sequence: Z1 to Z2 to ZPro to ZESP to WellMind to FieldSense.")
+        else:
+            st.caption("Same well data, each page calculates alone. No results pass between pages.")
         st.markdown("---")
-        if mode_chain.startswith("Single"):
-            st.info("Single Mode: Each page uses its own inputs. Global Well is ignored.")
-            GW = {"field": "Alif", "Pr": 3200.0, "Pb": 2500.0, "Q_test": 1200.0, "Pwf": 2100.0, "Pwf_test": 2100.0,
-                  "GOR": 800.0, "API": 35.0, "WC": 20.0, "Depth": 8000.0, "MD": 8000.0, "kh": 1500.0, "PI": 2.5,
-                  "PI_manual": 2.5, "S": 5.0, "Bo": 1.25, "mu_o": 1.2, "re_rw": 2000.0, "T_F": 180.0,
-                  "gas_gravity": 0.75, "Tubing_ID": 2.875, "THP": 150.0}
-            st.session_state["active_well_key"] = "Alif|W-01 (Single)"
-            st.session_state["active_GW"] = GW
-            return "W-01 (Single)", GW, "Single"
         st.markdown("**1. Upload Well Library (Optional)**")
         uploaded = st.file_uploader("Upload Excel / CSV", type=["xlsx", "csv"], key="lib_upload_v9")
         df_lib = st.session_state.get("lib_df")
@@ -276,7 +329,7 @@ def sidebar_global_well():
                   "gas_gravity": get(["gas_gravity", "GasGravity"], 0.75, True),
                   "Tubing_ID": get(["Tubing_ID", "Tubing"], 2.875, True),
                   "THP": get(["THP", "thp", "Pwh"], 150.0, True)}
-            mode_chain = "Global-Excel"
+            source_mode = "Global-Excel"
         else:
             active = well_manual
             GW = {"field": field_manual, "Pr": float(Pr_m), "Pb": float(Pb_m), "Q_test": float(Qtest_m),
@@ -285,19 +338,23 @@ def sidebar_global_well():
                   "PI": float(PI_manual_m), "PI_manual": float(PI_manual_m), "S": float(S_m), "Bo": float(Bo_m),
                   "mu_o": float(mu_m), "re_rw": float(re_rw_m), "T_F": 180.0,
                   "gas_gravity": 0.75, "Tubing_ID": 2.875, "THP": 150.0}
-            mode_chain = "Global-Manual"
+            source_mode = "Global-Manual"
         st.markdown("---")
         GW = _apply_boundary_conditions(active, GW)
         st.markdown("---")
-        chain_pi = get_chain_pi(well_key=f"{GW['field']}|{active}")
-        if chain_pi is not None:
-            st.success(f"Chain PI (from {st.session_state.get('chain_PI_source', 'Z1')}): {chain_pi:.3f} bpd/psi")
-            st.caption("Z1 Tuning for THIS well overrides Manual PI in all pages.")
-            if st.button("Clear Chain PI - Use Manual", key="clear_chain_btn"):
-                clear_chain()
-                st.rerun()
+        if st.session_state["chain_enabled"]:
+            chain_pi = get_chain_pi(well_key=f"{GW['field']}|{active}")
+            if chain_pi is not None:
+                st.success(f"Chain PI (from {st.session_state.get('chain_PI_source', 'Z1')}): {chain_pi:.3f} bpd/psi")
+                st.caption("Z1 Tuning for THIS well overrides Manual PI in all pages.")
+                if st.button("Clear Chain PI - Use Manual", key="clear_chain_btn"):
+                    clear_chain()
+                    st.rerun()
+            else:
+                st.caption(f"PI (Manual, no tuning for this well): {GW['PI_manual']:.3f}")
         else:
-            st.caption(f"PI (Manual, no tuning for this well): {GW['PI_manual']:.3f}")
+            st.caption("Standalone: Chain PI is not read or written.")
+        mode_chain = f"{'Chain' if st.session_state['chain_enabled'] else 'Standalone'} | {source_mode}"
         st.success(f"Active: {active} | {mode_chain}")
         st.caption(f"Pr {GW['Pr']:.0f} | Q_test {GW['Q_test']:.0f} | Pb {GW['Pb']:.0f} | THP {GW['THP']:.0f}")
         st.session_state["active_well_key"] = f"{GW['field']}|{active}"
