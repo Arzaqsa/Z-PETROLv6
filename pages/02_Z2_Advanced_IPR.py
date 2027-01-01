@@ -5,7 +5,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import sys, os
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from core_physics import vogel_pwf, vogel_aof, vlp_pwf_segmented, validate_well_inputs, get_model_recommendation, darcy_pi, pvt_at
+from core_physics import vogel_pwf, vogel_aof, vlp_pwf_segmented, validate_well_inputs, get_model_recommendation, blind_pi, PVT_CORRELATIONS
 from utils import check_password, sidebar_global_well, get_chain_pi, download_report
 st.set_page_config(page_title="Z2 - Advanced IPR + Nodal | Z-PETROL v9", layout="wide", page_icon="📈")
 if not check_password():
@@ -19,7 +19,6 @@ def _pos(key, default):
     return float(v if v > 0 else default)
 Pr = _f("Pr", 3200); Pb = _f("Pb", 2500)
 Q_test = _f("Q_test", 0)
-# FIX: no invented Pwf. Zero = no test point (blind run).
 Pwf_test = _f("Pwf_test", 0)
 has_test = Q_test > 0 and Pwf_test > 0
 GOR = _f("GOR", 800); API = _f("API", 35)
@@ -31,31 +30,10 @@ gas_gravity = _pos("gas_gravity", 0.75)
 tubing_id = _pos("Tubing_ID", 2.875)
 pwh_input = _pos("THP", 150)
 MD_ft = _pos("MD", Depth)
-# FIX: Pwf_test = 0 is a valid blind run, not "no well loaded".
 if not str(active).strip() or Pr <= 0:
-    st.markdown(f"""
-    <style>
-        .kpi-card {{ background: white; border: 1px solid #E2E8F0; border-radius: 14px; padding: 16px 18px; box-shadow: 0 2px 10px rgba(0,0,0,0.04); }}
-        .kpi-label {{ font-size: 12px; color: #64748B; font-weight: 700; text-transform: uppercase; letter-spacing: 0.6px; }}
-        .kpi-value {{ font-size: 26px; font-weight: 800; color: #0F172A; margin: 4px 0 0 0; }}
-        .kpi-sub {{ font-size: 12px; color: #94A3B8; margin-top: 2px; }}
-    </style>
-    <div style="background: linear-gradient(135deg,#0F172A 0%,#1E3A8A 55%,#2563EB 100%); padding: 22px 28px; border-radius: 14px; color: white; margin-bottom: 14px;">
-      <h1 style="margin:0; font-size: 28px;">Z2 - Advanced IPR + Nodal</h1>
-      <p style="margin: 6px 0 0 0; opacity: 0.9; font-size: 14px;">Well: {active} &nbsp;|&nbsp; Field: {field}</p>
-    </div>
-    <div style="background:#F1F5F9; padding:10px 14px; border-radius:8px; border-left:4px solid #1E3A8A; font-size:13px; margin:0 0 12px 0;">
-      <b>Source:</b> {mode_chain} &nbsp;|&nbsp; <b>Q_test:</b> {Q_test:.0f}
-    </div>
-    """, unsafe_allow_html=True)
-    c1, c2, c3, c4 = st.columns(4)
-    for col, lbl, sub in [(c1, "PI (from Z1)", "No well loaded"), (c2, "AOF", "bpd"), (c3, "Q Nodal (Operating)", "bpd"), (c4, "Pwf Nodal", "psi")]:
-        with col:
-            st.markdown(f'<div class="kpi-card"><div class="kpi-label">{lbl}</div><div class="kpi-value">0</div><div class="kpi-sub">{sub}</div></div>', unsafe_allow_html=True)
     st.error("ERROR: NO WELL LOADED - LOAD DEFAULT WELL OR ENTER DATA")
     st.stop()
 
-# --- Well type classification ---
 if GOR < 2000:
     well_type = "OIL"
 elif GOR <= 50000:
@@ -81,45 +59,41 @@ if well_type != "GAS":
         alerts.append("INFO: UNDERSATURATED - SINGLE PHASE")
     else:
         alerts.append("WARN: NO TEST POINT - BLIND / UNCALIBRATED")
-# FIX: only compare THP to Pwf when a test point exists
 if has_test and pwh_input >= Pwf_test:
     alerts.append("ERROR: THP >= Pwf")
 
 errs = validate_well_inputs(Pr, Pb, Q_test, Pwf_test, GOR, API, WC, Depth)
 has_error = any(l == "ERROR" for l, _ in errs) or any(a.startswith("ERROR") for a in alerts)
 
-# --- Z2 independent PVT toggle (does not depend on Z1) ---
+# --- Z2 independent PVT choice, same options as Z1/ZPro/ZESP ---
 with st.sidebar:
     st.markdown("---")
     st.header("Z2 - PVT")
-    use_lab_pvt = st.checkbox(
-        "Use Lab PVT (Bo / mu Manual)", value=False,
-        key=f"z2_lab_pvt_{well_key}",
-        help="OFF = Vasquez-Beggs calibrated to Pb. ON = Bo/mu from well file.")
+    pvt_choice = st.radio(
+        "PVT Correlation", list(PVT_CORRELATIONS) + ["Lab PVT (Bo/mu Manual)"],
+        index=0, key=f"z2_pvt_{well_key}",
+        help="Correlation computes Bo/mu for any well. Lab uses Bo/mu from well file.")
+pvt_corr = pvt_choice if pvt_choice in PVT_CORRELATIONS else "Vasquez-Beggs"
+lab_Bo = _pos("Bo", 0) if pvt_choice.startswith("Lab") else None
+lab_mu = _pos("mu_o", 0) if pvt_choice.startswith("Lab") else None
 
 chain_pi = get_chain_pi(well_key=well_key)
 chain_ok = st.session_state.get("chain_well_key") == well_key
-# Chain (tuned) PI is used ONLY when a test point is present and
-# Z1 was run. Blind run computes untuned Darcy PI here,
-# independently, respecting this page's own Lab PVT toggle.
+# Tuned Chain PI only with a test point AND Z1 run. Otherwise this
+# page computes untuned Darcy PI itself via blind_pi().
 if has_test and chain_pi is not None and chain_pi > 0 and well_type != "GAS":
     PI_used, PI_source, PI_source_display = float(chain_pi), "Z1 Tuned", "Z1 Tuned"
     S_tuned = float(st.session_state.get("chain_S_tuned", GW.get("S", 5.0))) if chain_ok else _f("S", 5.0)
-elif not has_test and well_type != "GAS":
+elif well_type != "GAS":
     kh = _f("kh", 1500)
     re_rw = _f("re_rw", 2000) if _f("re_rw", 2000) > 1 else 2000.0
-    pvt = pvt_at(Pb if Pr > Pb else Pr, T_res, API, gas_gravity, GOR, Pb=Pb)
-    if use_lab_pvt:
-        Bo = _pos("Bo", pvt["Bo"]); mu_o = _pos("mu_o", pvt["mu_o"])
-        pvt_src = "Lab PVT"
-    else:
-        Bo, mu_o = pvt["Bo"], pvt["mu_o"]
-        pvt_src = "Vasquez-Beggs"
-    PI_used = darcy_pi(kh, Bo, mu_o, re_rw, _f("S", 5.0))
-    PI_source = PI_source_display = f"Blind - Darcy PI ({pvt_src}: Bo={Bo:.3f}, mu={mu_o:.3f})"
+    PI_used, Bo_used, mu_used, PI_source = blind_pi(
+        Pr, Pb, kh, _f("S", 5.0), re_rw, T_res, API, gas_gravity, GOR,
+        corr=pvt_corr, lab_Bo=lab_Bo, lab_mu=lab_mu)
+    PI_source_display = PI_source
     S_tuned = _f("S", 5.0)
 else:
-    PI_used, PI_source, PI_source_display = _f("PI_manual", _f("PI", 0.8)), "GW Manual (Z1 NOT run)", "Manual - Run Z1 First"
+    PI_used, PI_source, PI_source_display = 0.0, "Gas", "Gas"
     S_tuned = _f("S", 5.0)
 C_gas = float(st.session_state.get("chain_C_gas", 0.0)) if chain_ok and has_test else 0.0
 n_gas = float(st.session_state.get("chain_n_gas", 0.85)) if chain_ok else 0.85
@@ -172,13 +146,13 @@ for a in alerts:
         st.warning(a)
 if has_error:
     st.stop()
-if well_type != "GAS" and PI_source.startswith("GW Manual"):
-    st.warning("WARN: Z1 NOT RUN - UNCALIBRATED PI")
+if has_test and well_type != "GAS" and PI_source != "Z1 Tuned":
+    st.warning("WARN: Test point present but Z1 not run - PI is untuned Darcy")
 with st.sidebar:
     st.markdown("---")
     st.header("Z2 - VLP Boundary (Read Only)")
     st.caption(f"THP {pwh_input:.0f} psi | Tubing {tubing_id:.3f} in | MD {MD_ft:.0f} ft")
-    st.caption(f"T_res {T_res:.0f} F | Gas Gravity {gas_gravity:.2f}")
+    st.caption(f"T_res {T_res:.0f} F | Gas Gravity {gas_gravity:.2f} | PVT {pvt_choice}")
     st.caption("Edit in section 3 above. Same values in ZPro / ZESP.")
     st.caption("By Arzaq Altairy")
 
@@ -194,7 +168,7 @@ def vlp_at_q(q):
         k_fric = 0.002 * (2.875 / tubing_id) ** 5 * (Depth / 8000.0)
         return math.sqrt(pwh_input**2 * math.exp(s) + k_fric * q**2)
     q_liq = q / max(1.0 - WC / 100.0, 0.01)
-    return vlp_pwf_segmented(q_liq, pwh_input, Depth, T_res, API, gas_gravity, GOR, WC, tubing_id, MD_ft=MD_ft, Pb=Pb)
+    return vlp_pwf_segmented(q_liq, pwh_input, Depth, T_res, API, gas_gravity, GOR, WC, tubing_id, MD_ft=MD_ft, Pb=Pb, corr=pvt_corr)
 
 AOF = C_gas * (Pr**2) ** n_gas if well_type == "GAS" else vogel_aof(Pr, Pb, PI_used)
 Q_grid = np.linspace(0, AOF if AOF > 0 else 100, 60)
@@ -241,7 +215,6 @@ st.session_state["chain_Q_nodal"] = float(Q_nodal)
 st.session_state["chain_Pwf_nodal"] = float(Pwf_nodal)
 st.session_state["chain_VLP_Pwh"] = float(pwh_input)
 st.session_state["chain_well_key"] = well_key
-# FIX: tag nodal result so ZESP knows if it came from a blind run
 st.session_state["chain_nodal_has_test"] = bool(has_test)
 q_unit = "Mscf/d" if well_type == "GAS" else "bpd"
 c1, c2, c3, c4 = st.columns(4)
@@ -289,9 +262,9 @@ st.plotly_chart(fig, use_container_width=True)
 st.markdown('<div class="sec-title">NODAL TABLE</div>', unsafe_allow_html=True)
 df = pd.DataFrame({f"Q ({q_unit})": np.round(Q_disp, 0), "P_Inflow (psi)": np.round(P_in_disp, 0), "P_VLP (psi)": np.round(P_vlp_disp, 0)})
 st.dataframe(df.iloc[::3], use_container_width=True, hide_index=True)
-results = {"Well_Type": well_type, "Model": model_name, "Alerts": " | ".join(alerts), "PI_from_Z1": float(PI_used), "C_gas": float(C_gas), "n_gas": float(n_gas), "PI_Source": PI_source, "Skin_Tuned": float(S_tuned), "AOF": float(AOF), "Q_Nodal": float(Q_nodal), "Pwf_Nodal": float(Pwf_nodal), "Nodal_Status": nodal_status, "VLP_at_Qtest_psi": float(P_vlp_test), "VLP_Error_psi": float(vlp_err_psi), "Tubing_ID": float(tubing_id), "Pwh_THP": float(pwh_input), "T_res": float(T_res)}
+results = {"Well_Type": well_type, "Model": model_name, "PVT": pvt_choice, "Alerts": " | ".join(alerts), "PI_from_Z1": float(PI_used), "C_gas": float(C_gas), "n_gas": float(n_gas), "PI_Source": PI_source, "Skin_Tuned": float(S_tuned), "AOF": float(AOF), "Q_Nodal": float(Q_nodal), "Pwf_Nodal": float(Pwf_nodal), "Nodal_Status": nodal_status, "VLP_at_Qtest_psi": float(P_vlp_test), "VLP_Error_psi": float(vlp_err_psi), "Tubing_ID": float(tubing_id), "Pwh_THP": float(pwh_input), "T_res": float(T_res)}
 GW_report = dict(GW)
 GW_report["Pwf"] = float(Pwf_test)
 GW_report["THP"] = float(pwh_input)
 download_report(active, "Z2", GW_report, results, df.iloc[1:].reset_index(drop=True))
-st.caption("© 2026 Eng. Arzaq Al-Tairy | Z2 v9.5 | Z-PETROL")
+st.caption("© 2026 Eng. Arzaq Al-Tairy | Z2 v9.6 | Z-PETROL")
